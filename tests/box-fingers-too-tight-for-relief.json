@@ -1,0 +1,1 @@
+{"entry":"lightbox","params":{"joint_type":"box","finger_count":"5","create_toolpaths":true,"bit_diameter":"4"},"expect":{"error":"invalid_input"}}

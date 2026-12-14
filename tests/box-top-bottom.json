@@ -1,0 +1,1 @@
+{"entry":"lightbox","params":{"joint_type":"box","dado_side":"top_bottom","finger_count":"3","slot2_enable":true,"slot2_setback":"20"},"expect":{"reply":{"result":{"overlaps":[]}},"model":{"body_count":10}}}
