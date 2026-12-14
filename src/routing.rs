@@ -1,0 +1,497 @@
+//! The routing toolpaths the run asks for — the gadget's, made by the design's own routing
+//! commands over the sketches the run draws: drawn, timed and editable from the Routing tab like
+//! one made from its own form. Each name ends with its depth, as the gadget's did. Nothing here
+//! calls SolidCraft, so it is unit-tested natively.
+//!
+//! Two differences from the gadget, both of the native routing: its pocket takes one tool, so
+//! two-tool pocketing is two toolpaths, a roughing pocket that leaves the finishing allowance on
+//! the walls and floor, then the finishing pocket; and the boards are cut free last, after every
+//! pocket.
+
+use crate::bad;
+use crate::craft::plugin::types::PluginError;
+use crate::frame::{Fixes, JointCut, Layer, Plan, Spec, show};
+use serde_json::{Value, json};
+
+/// Every toolpath this plugin makes is named starting with this: a re-run replaces them all.
+pub const PREFIX: &str = "LF - ";
+
+/// The tools the run owns, under names it owns, for the Tool fields set to None: added when the
+/// design does not have them, edited to the form's bit when it does. The form owns the bits'
+/// sizes; the Routing tab owns the cutting data beside them.
+pub const FINISH_TOOL: &str = "LF_FinishBit";
+pub const ROUGH_TOOL: &str = "LF_RoughBit";
+
+/// What a toolpath picks in its sketch: its closed shapes (all of them), or its lines.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pick {
+    Shapes,
+    Lines,
+}
+
+/// One toolpath the run asks for: the command that makes it, its name, the sketch it cuts and
+/// what in that sketch it picks, and its parameters less `sources` — the tool, the depth and the
+/// form's choices, for the caller to give its sources once the sketches are drawn.
+#[derive(Debug)]
+pub struct Cut {
+    pub command: &'static str,
+    pub name: String,
+    pub layer: Layer,
+    pub pick: Pick,
+    pub params: Value,
+}
+
+/// Holding tabs on the boards' profile, as the gadget's: 8 mm long, 3 mm thick, one every 150 mm
+/// (Carvepath's spacing default, which the gadget's runs used).
+const TAB_LENGTH: f64 = 8.0;
+const TAB_THICKNESS: f64 = 3.0;
+const TAB_SPACING: f64 = 150.0;
+
+/// The tool kinds the frame's pockets and profile cut with: the gadget's end mills.
+pub const MILLS: &[&str] = &["end_mill", "bull_nose"];
+
+/// Each Tool field of the dialog, with the tool kinds its operation takes.
+pub const TOOL_FIELDS: [(&str, &[&str]); 2] = [("finish_tool", MILLS), ("rough_tool", MILLS)];
+
+/// One of the design's tools, as the run sees it: what a Tool field picks, and what the toolpaths
+/// name.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DesignTool {
+    pub id: String,
+    pub name: String,
+    /// The kind in the routing commands' words: end_mill, bull_nose…
+    pub kind: String,
+    /// mm.
+    pub diameter: f64,
+    /// A V-bit's included angle, degrees.
+    pub angle_deg: f64,
+    /// Its numbers on the machines the design names.
+    pub numbers: Vec<u32>,
+}
+
+/// The design's tools, as `routing.list` holds them (empty when the design has none: the list
+/// never fails).
+pub fn design_tools(list: &Value) -> Vec<DesignTool> {
+    list["tools"]
+        .as_array()
+        .map(|ts| {
+            ts.iter()
+                .map(|t| DesignTool {
+                    id: t["id"].as_str().unwrap_or_default().to_string(),
+                    name: t["name"].as_str().unwrap_or_default().to_string(),
+                    kind: t["kind"].as_str().unwrap_or_default().to_string(),
+                    diameter: t["diameter"].as_f64().unwrap_or_default(),
+                    angle_deg: t["angle_deg"].as_f64().unwrap_or_default(),
+                    numbers: t["numbers"]
+                        .as_array()
+                        .map(|ns| ns.iter().filter_map(|n| n["number"].as_u64()).map(|n| n as u32).collect())
+                        .unwrap_or_default(),
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Tool field `field`'s tool, `key` — a design tool's name, its id, or its number on a machine —
+/// checked against the kinds its toolpath takes. None: the form's bit.
+fn picked<'a>(tools: &'a [DesignTool], key: &Option<String>, field: &str) -> Result<Option<&'a DesignTool>, PluginError> {
+    let Some(key) = key else { return Ok(None) };
+    // By name first, then id, then its number on a machine: a name is what the dialog offers,
+    // the rest are what a hand-written form may hold.
+    let t = tools
+        .iter()
+        .find(|t| t.name.eq_ignore_ascii_case(key))
+        .or_else(|| tools.iter().find(|t| t.id == key.as_str()))
+        .or_else(|| tools.iter().find(|t| t.numbers.iter().any(|n| format!("T{n}") == key.as_str())))
+        .ok_or_else(|| {
+            let have: Vec<String> = tools.iter().filter(|t| MILLS.contains(&t.kind.as_str())).map(|t| t.name.clone()).collect();
+            let have = if have.is_empty() { "none of the design's tools can".to_string() } else { format!("these can: {}", have.join(", ")) };
+            bad(field, format!("there's no tool {key} in the design; {have}"))
+        })?;
+    if !MILLS.contains(&t.kind.as_str()) {
+        return Err(bad(field, format!("{} is a {}: the frame's pockets and profile need an end mill", t.name, t.kind.replace('_', " "))));
+    }
+    Ok(Some(t))
+}
+
+/// The bits the run cuts with, mm: the finishing one and, with two-tool pocketing, the roughing
+/// one; each a design tool's name and diameter, or the form's bit.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Bits {
+    pub finish: (Option<String>, f64),
+    pub rough: Option<(Option<String>, f64)>,
+}
+
+pub fn bits(s: &Spec, tools: &[DesignTool]) -> Result<Bits, PluginError> {
+    let c = &s.cutting;
+    let finish = picked(tools, &c.tool, "finish_tool")?;
+    let finish = (finish.map(|t| t.name.clone()), finish.map_or(c.bit, |t| t.diameter));
+    let rough = if c.rough {
+        let r = picked(tools, &c.rough_tool, "rough_tool")?;
+        Some((r.map(|t| t.name.clone()), r.map_or(c.rough_bit, |t| t.diameter)))
+    } else {
+        None
+    };
+    Ok(Bits { finish, rough })
+}
+
+/// A tool the run owns, for a Tool field set to None: its name, kind and the form's diameter.
+/// The cutting data beside it is the Routing tab's.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OwnedTool {
+    pub name: &'static str,
+    pub kind: &'static str,
+    pub diameter: f64,
+}
+
+/// The tools the run owns: the finishing bit, and the roughing one with two-tool pocketing, each
+/// at the form's diameter.
+pub fn owned_tools(s: &Spec) -> Vec<OwnedTool> {
+    let c = &s.cutting;
+    let mut out = vec![OwnedTool { name: FINISH_TOOL, kind: "end_mill", diameter: c.bit }];
+    if c.rough {
+        out.push(OwnedTool { name: ROUGH_TOOL, kind: "end_mill", diameter: c.rough_bit });
+    }
+    out
+}
+
+/// The tool `list` (a `routing.list` reply) holds under `name`, if the design has one.
+fn held<'a>(list: &'a Value, name: &str) -> Option<&'a Value> {
+    list["tools"].as_array()?.iter().find(|t| t["name"].as_str() == Some(name))
+}
+
+/// The tools the run owns that the design does not have yet: added as they stand.
+pub fn missing_tools(list: &Value, s: &Spec) -> Vec<OwnedTool> {
+    owned_tools(s).into_iter().filter(|t| held(list, t.name).is_none()).collect()
+}
+
+/// The tools the design has but the form's bits disagree with: edited to them — the diameter —
+/// while the cutting data beside them is left as the Routing tab set it.
+pub fn tool_edits(list: &Value, s: &Spec) -> Vec<Value> {
+    owned_tools(s)
+        .into_iter()
+        .filter_map(|t| {
+            let h = held(list, t.name)?;
+            (h["diameter"].as_f64() != Some(t.diameter) || h["kind"].as_str() != Some(t.kind))
+                .then(|| json!({ "tool": t.name, "kind": t.kind, "diameter": t.diameter }))
+        })
+        .collect()
+}
+
+/// "LF - Slot 1 (Acrylic) (8.0 mm deep)": in the form's units, as the gadget named them in the job's.
+pub fn depth_name(name: &str, depth: f64, inches: bool) -> String {
+    // Inches to three places, or four when a sixteenth needs them (3/16 = 0.1875).
+    let d = if inches {
+        let v = format!("{:.4}", depth / crate::frame::INCH);
+        format!("{} in", v.strip_suffix('0').unwrap_or(&v))
+    } else {
+        format!("{depth:.1} mm")
+    };
+    format!("{name} ({d} deep)")
+}
+
+/// The material the job's toolpaths are cut in, as a `routing.job_setup` call: the layout with
+/// its margins — or the job's own size when that's bigger, never made smaller — its corner at
+/// 0, 0, and the material's thickness. The job's type and units are not given: the design keeps
+/// what it holds. `held` is a `routing.job_setup` read's reply.
+pub fn job_setup(s: &Spec, plan: &Plan, held: &Value) -> Value {
+    let job = &held["job"];
+    let w = (plan.max[0] + s.ox).max(job["width"].as_f64().unwrap_or(0.0));
+    let h = (plan.max[1] + s.oy).max(job["height"].as_f64().unwrap_or(0.0));
+    json!({ "width": w, "height": h, "thickness": s.t, "x": 0.0, "y": 0.0 })
+}
+
+/// Every closed profile of a sketch, as a toolpath's source: the picks are the whole sketch.
+pub fn all_profiles(sketch: u64) -> Value {
+    json!([{ "type": "profiles", "sketch": sketch, "loops": [] }])
+}
+
+/// The sketch's recorded curve ids, as a toolpath's source: the lines the label engrave follows.
+pub fn picked_curves(sketch: u64, curves: &[String]) -> Value {
+    json!([{ "type": "curves", "sketch": sketch, "curves": curves }])
+}
+
+/// The pockets the plan has: each sketch's toolpath name and depth, in cutting order.
+fn pockets(s: &Spec, plan: &Plan, fixes: &Fixes) -> Vec<(Layer, String, f64)> {
+    let mut v = Vec::new();
+    for (i, sl) in s.slots.iter().enumerate() {
+        if sl.on && !fixes.skip_slot[i] {
+            v.push((Layer::Slot(i), format!("{PREFIX}Slot {} ({})", i + 1, sl.material()), sl.d));
+        }
+    }
+    for (cut, name) in [(JointCut::Dado, "Joint Dado"), (JointCut::Rabbet, "Joint Rabbet")] {
+        v.push((Layer::Joint(cut), format!("{PREFIX}{name}"), cut.depth(s)));
+    }
+    if let Some(l) = &s.led {
+        v.push((Layer::Led, format!("{PREFIX}LED Dado"), l.d));
+    }
+    v.push((Layer::Cable, format!("{PREFIX}Cable Hole"), s.t));
+    if let Some(m) = &s.mount {
+        v.push((Layer::Mount, format!("{PREFIX}Wall Mount"), if m.keyhole { m.depth } else { s.t }));
+    }
+    if let Some(b) = &s.back {
+        v.push((Layer::BackHoles, format!("{PREFIX}Back Fasteners"), if b.magnets { b.magnet_depth } else { s.t }));
+    }
+    if let Some(d) = &s.divider {
+        v.push((Layer::DividerDado, format!("{PREFIX}Divider Dado"), d.dado_depth));
+    }
+    v.push((Layer::Marquee, format!("{PREFIX}Marquee Bulbs"), s.t));
+    v.retain(|(l, ..)| !plan.shapes(*l).is_empty());
+    v
+}
+
+fn pocket(name: String, layer: Layer, depth: f64, allowance: f64, tool: &str) -> Cut {
+    let params = json!({ "name": name.clone(), "tool": tool, "depth": depth, "style": "offset", "allowance": allowance, "final_pass": 0.0, "ramp_angle_deg": 0.0 });
+    Cut { command: "routing.toolpath.pocket", name, layer, pick: Pick::Shapes, params }
+}
+
+fn profile(name: String, depth: f64, allowance: f64, tool: &str) -> Cut {
+    // Tabs need some board under them: none on stock thinner than twice their thickness.
+    let tabs = depth > 2.0 * TAB_THICKNESS;
+    let mut params = json!({
+        "name": name.clone(), "tool": tool, "depth": depth, "side": "outside", "direction": "climb",
+        "allowance": allowance, "final_pass": 0.0, "ramp_angle_deg": 0.0,
+    });
+    if tabs {
+        params["tab_spacing"] = json!(TAB_SPACING);
+        params["tab_length"] = json!(TAB_LENGTH);
+        params["tab_thickness"] = json!(TAB_THICKNESS);
+    } else {
+        params["tabs"] = json!(0);
+    }
+    Cut { command: "routing.toolpath.profile", name, layer: Layer::Outlines, pick: Pick::Shapes, params }
+}
+
+/// The run's toolpaths, in cutting order, and the notes on them: the pockets a bit can't cut, and
+/// those the roughing bit can't help with (the gadget's notes).
+pub fn cuts(s: &Spec, plan: &Plan, fixes: &Fixes, bits: &Bits) -> (Vec<Cut>, Vec<String>) {
+    let u = |v: f64| show(v, s.inches);
+    let mut v = Vec::new();
+    let mut notes = Vec::new();
+    let finish = &bits.finish;
+    let finish_tool = finish.0.clone().unwrap_or_else(|| FINISH_TOOL.to_string());
+    let a = s.cutting.allowance;
+    for (layer, name, depth) in pockets(s, plan, fixes) {
+        let shapes = plan.shapes(layer);
+        let fit = |bit: f64, leave: f64| shapes.iter().filter(|sh| sh.pocket_width() - 2.0 * leave > bit + 1e-9).count();
+        let short = name.trim_start_matches(PREFIX);
+        // A pocket its bit fits nowhere in computes as a failure: left out before it is made,
+        // and said (and it would undo the run if it were made).
+        match fit(finish.1, 0.0) {
+            0 => {
+                notes.push(format!("{short}: no toolpath was made, the {} bit is too wide for every shape in it", u(finish.1)));
+                continue;
+            }
+            n if n < shapes.len() => notes.push(format!(
+                "{short}: {} of its {} shapes are narrower than the {} bit and are left uncut",
+                shapes.len() - n,
+                shapes.len(),
+                u(finish.1)
+            )),
+            _ => {}
+        }
+        if let Some(rough) = &bits.rough {
+            let rough_tool = rough.0.clone().unwrap_or_else(|| ROUGH_TOOL.to_string());
+            let min_depth = a + rough.1 * 0.5;
+            if fit(rough.1, a) == 0 {
+                notes.push(format!("{short} is narrower than the {} roughing bit can enter: the finishing bit cuts it alone", u(rough.1)));
+            } else if depth < min_depth {
+                notes.push(format!(
+                    "{short} ({} deep) is too shallow for the {} roughing bit to help: the finishing bit cuts it alone",
+                    u(depth),
+                    u(rough.1)
+                ));
+            } else {
+                v.push(pocket(depth_name(&format!("{name} (Roughing)"), depth - a, s.inches), layer, depth - a, a, &rough_tool));
+            }
+        }
+        v.push(pocket(depth_name(&name, depth, s.inches), layer, depth, 0.0, &finish_tool));
+    }
+    if let Some((_, depth)) = s.labels {
+        let name = depth_name(&format!("{PREFIX}Part Labels Engrave"), depth, s.inches);
+        let params = json!({ "name": name.clone(), "tool": finish_tool, "depth": depth, "fill": "none" });
+        v.push(Cut { command: "routing.toolpath.quick_engrave", name, params, layer: Layer::Labels, pick: Pick::Lines });
+    }
+    // The boards cut free, last: roughed first when asked, leaving the profile's own allowance.
+    let profile_allow = s.cutting.profile_allowance.unwrap_or(a);
+    let name = format!("{PREFIX}Frame Piece Profile Cut");
+    let rough_tool = bits.rough.as_ref().map(|r| r.0.clone().unwrap_or_else(|| ROUGH_TOOL.to_string()));
+    match rough_tool {
+        Some(tool) if s.cutting.rough_profile && profile_allow > 0.0 && !fixes.drop_profile_rough => {
+            v.push(profile(depth_name(&format!("{name} (Roughing)"), s.t, s.inches), s.t, profile_allow, &tool));
+            v.push(profile(depth_name(&format!("{name} (Finishing)"), s.t, s.inches), s.t, 0.0, &finish_tool));
+        }
+        _ => v.push(profile(depth_name(&name, s.t, s.inches), s.t, 0.0, &finish_tool)),
+    }
+    if bits.rough.is_some() && a > 0.0 {
+        notes.push(format!("Pocket roughing leaves a {} finishing allowance for the finishing bit", u(a)));
+    }
+    (v, notes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::frame::{auto_correct, plan};
+    use serde_json::{Value, json};
+
+    fn run(p: Value) -> (Vec<Cut>, Vec<String>) {
+        let mut s = Spec::from_form(&p).unwrap();
+        let b = bits(&s, &[]).unwrap();
+        let f = auto_correct(&mut s, b.finish.1, b.rough.as_ref().map(|r| r.1));
+        let pl = plan(&s);
+        cuts(&s, &pl, &f, &b)
+    }
+
+    fn names(p: Value) -> Vec<String> {
+        run(p).0.iter().map(|c| c.name.clone()).collect()
+    }
+
+    #[test]
+    fn the_defaults_pocket_then_cut_free() {
+        assert_eq!(
+            names(json!({"create_toolpaths": true, "bit_diameter": "2"})),
+            [
+                "LF - Slot 1 (Acrylic) (8.0 mm deep)",
+                "LF - Joint Dado (9.0 mm deep)",
+                "LF - Joint Rabbet (12.0 mm deep)",
+                "LF - Frame Piece Profile Cut (18.0 mm deep)"
+            ]
+        );
+    }
+
+    #[test]
+    fn inch_names_have_three_decimals_or_four_for_sixteenths() {
+        let n = names(json!({"starter": "8x10-portrait", "create_toolpaths": true, "bit_diameter": "1/8"}));
+        assert_eq!(n[0], "LF - Slot 1 (Acrylic) (0.3125 in deep)");
+        assert_eq!(n.last().unwrap(), "LF - Frame Piece Profile Cut (0.750 in deep)");
+    }
+
+    #[test]
+    fn two_tool_pocketing_roughs_then_finishes() {
+        let (c, notes) = run(json!({"rough_enable": true, "rough_bit_diameter": "4", "bit_diameter": "3", "slot1_width": "6", "slot1_setback": "3"}));
+        let n: Vec<&str> = c.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(n[0], "LF - Slot 1 (Acrylic) (Roughing) (7.7 mm deep)");
+        assert_eq!(n[1], "LF - Slot 1 (Acrylic) (8.0 mm deep)");
+        assert_eq!(c[0].params["allowance"], 0.3);
+        assert_eq!(c[0].params["tool"], "LF_RoughBit", "the roughing bit the run owns");
+        assert_eq!(c[1].params["tool"], "LF_FinishBit");
+        assert_eq!(c[1].params["allowance"], 0.0);
+        // The 6 wide dado leaves 5.4 for the 4 mm roughing bit; the rabbet 9 wide, too.
+        assert!(n.contains(&"LF - Joint Dado (Roughing) (8.7 mm deep)"));
+        assert!(notes.iter().any(|n| n.contains("finishing allowance")));
+    }
+
+    #[test]
+    fn a_groove_the_roughing_bit_cant_enter_is_finished_alone() {
+        let (c, notes) =
+            run(json!({"rough_enable": true, "rough_bit_diameter": "6", "bit_diameter": "3", "slot1_width": "6.5", "slot1_setback": "3"}));
+        assert_eq!(c[0].name, "LF - Slot 1 (Acrylic) (8.0 mm deep)");
+        assert!(notes.iter().any(|n| n.starts_with("Slot 1 (Acrylic) is narrower than the 6 mm roughing bit")), "{notes:?}");
+    }
+
+    #[test]
+    fn a_pocket_no_shape_of_takes_the_bit_is_skipped() {
+        let (c, notes) = run(json!({"cable_enable": true, "cable_dia": "3", "bit_diameter": "3"}));
+        assert!(c.iter().all(|c| !c.name.contains("Cable")));
+        assert!(notes.iter().any(|n| n.starts_with("Cable Hole: no toolpath")));
+    }
+
+    #[test]
+    fn profile_roughing_has_its_own_allowance() {
+        let (c, _) = run(
+            json!({"rough_enable": true, "rough_profile": true, "rough_bit_diameter": "6", "bit_diameter": "3", "profile_finish_allowance": "0.5", "slot1_width": "8", "slot1_setback": "3", "joint_type": "butt"}),
+        );
+        let n: Vec<&str> = c.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(
+            n[n.len() - 2..],
+            ["LF - Frame Piece Profile Cut (Roughing) (18.0 mm deep)", "LF - Frame Piece Profile Cut (Finishing) (18.0 mm deep)"]
+        );
+        assert_eq!(c[c.len() - 2].params["allowance"], 0.5);
+        assert_eq!(c[c.len() - 1].params["tab_length"], 8.0);
+        assert_eq!(c[c.len() - 1].params["tab_thickness"], 3.0);
+        assert_eq!(c[c.len() - 1].params["tab_spacing"], 150.0);
+    }
+
+    #[test]
+    fn a_thin_board_is_cut_without_tabs() {
+        // 5 mm of stock is thinner than twice a 3 mm tab: no tabs on the profile.
+        let (c, _) = run(json!({"mat_thickness": "5", "joint_depth": "2", "tongue_thickness": "2", "slot1_enable": false}));
+        let p = c.iter().find(|c| c.command == "routing.toolpath.profile").unwrap();
+        assert_eq!(p.params["tabs"], 0);
+        assert!(p.params.get("tab_length").is_none());
+    }
+
+    #[test]
+    fn add_ons_each_get_a_toolpath() {
+        let n = names(json!({
+            "bit_diameter": "2", "led_enable": true, "led_place": "setback", "cable_enable": true, "mount_enable": true, "mount_type": "keyhole", "back_enable": true,
+            "back_fastener": "magnets", "divider_enable": true, "marquee_enable": true, "labels_enable": true,
+        }));
+        let short: Vec<String> = n.iter().map(|n| n.split(" (").next().unwrap().to_string()).collect();
+        assert_eq!(
+            short,
+            [
+                "LF - Slot 1",
+                "LF - Joint Dado",
+                "LF - Joint Rabbet",
+                "LF - LED Dado",
+                "LF - Cable Hole",
+                "LF - Wall Mount",
+                "LF - Back Fasteners",
+                "LF - Divider Dado",
+                "LF - Marquee Bulbs",
+                "LF - Part Labels Engrave",
+                "LF - Frame Piece Profile Cut"
+            ]
+        );
+        assert!(n[5].ends_with("(6.0 mm deep)") && n[6].ends_with("(5.0 mm deep)"), "keyholes and magnets are blind");
+    }
+
+    #[test]
+    fn every_cut_names_a_tool_and_picks_its_sketch() {
+        for c in run(json!({"labels_enable": true, "bit_diameter": "2"})).0 {
+            let tool = c.params["tool"].as_str().unwrap();
+            assert!(tool == "LF_FinishBit" || tool == "LF_RoughBit", "{tool}");
+            assert!(matches!(c.pick, Pick::Shapes | Pick::Lines));
+        }
+    }
+
+    #[test]
+    fn picked_tools_leave_their_sizes_to_the_design() {
+        let t = |name: &str, kind: &str, diameter, numbers: &[u32]| DesignTool {
+            id: format!("id-{name}"),
+            name: name.into(),
+            kind: kind.into(),
+            diameter,
+            angle_deg: 90.0,
+            numbers: numbers.into(),
+        };
+        let tools = vec![t("1/8 in end mill", "end_mill", 3.175, &[2]), t("60 deg V-bit", "v_bit", 12.7, &[5])];
+        let s = Spec::from_form(&json!({"finish_tool": "T2"})).unwrap();
+        let b = bits(&s, &tools).unwrap();
+        assert_eq!(b.finish, (Some("1/8 in end mill".into()), 3.175));
+        let (c, _) = cuts(&s, &plan(&s), &Fixes::default(), &b);
+        assert_eq!(c[0].params["tool"], "1/8 in end mill");
+        assert!(c[0].params.get("tool_diameter").is_none(), "the tool's size is the tool's");
+        // A name picks it too, any casing; a V-bit can't cut the frame.
+        let s = Spec::from_form(&json!({"finish_tool": "1/8 IN End Mill"})).unwrap();
+        assert_eq!(bits(&s, &tools).unwrap().finish.0.as_deref(), Some("1/8 in end mill"));
+        let s = Spec::from_form(&json!({"finish_tool": "T5"})).unwrap();
+        assert!(matches!(bits(&s, &tools), Err(PluginError::InvalidInput(f)) if f.field == "finish_tool"));
+    }
+
+    #[test]
+    fn the_job_never_makes_the_material_smaller() {
+        let s = Spec::from_form(&json!({})).unwrap();
+        let pl = plan(&s);
+        // The job already holds a bigger sheet: the run's size loses to it.
+        let held = json!({"job": {"width": 1220.0, "height": 2440.0}});
+        let j = job_setup(&s, &pl, &held);
+        assert_eq!((j["width"].as_f64().unwrap(), j["height"].as_f64().unwrap()), (1220.0, 2440.0));
+        // A design with no job yet: the run's own size.
+        let j = job_setup(&s, &pl, &json!({"job": null}));
+        assert!((j["width"].as_f64().unwrap() - (pl.max[0] + s.ox)).abs() < 1e-9);
+        assert_eq!(j["thickness"].as_f64().unwrap(), s.t);
+    }
+}

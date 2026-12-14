@@ -1,0 +1,1517 @@
+{
+  "id": "lightbox",
+  "name": "CAMCarve Lightbox Frame",
+  "version": "0.2.0",
+  "min_host_version": "0.63.0",
+  "description": "A lightbox frame's boards laid flat with their corner joints, panel slots and add-ons: sketches, a 3D model with the frame assembled, and toolpaths written into the design's routing job. A port of the Lightbox Frame Creator gadget.",
+  "capabilities": [
+    "commands@0.2",
+    "dialog@0.1"
+  ],
+  "$defs": {
+    "tool": {
+      "type": "string",
+      "default": "none",
+      "x-solidcraft-choices": "hook"
+    }
+  },
+  "runtime": {
+    "module": "lightbox.wasm",
+    "commands": [
+      "document.inspect",
+      "inspect.interference",
+      "routing.job_setup",
+      "routing.list",
+      "routing.tool.add",
+      "routing.tool.edit",
+      "routing.toolpath.delete",
+      "routing.toolpath.pocket",
+      "routing.toolpath.profile",
+      "routing.toolpath.quick_engrave",
+      "routing.toolpath.regenerate",
+      "sketch.arc.three_point",
+      "sketch.circle.center",
+      "sketch.create",
+      "sketch.finish",
+      "sketch.line",
+      "solid.box",
+      "solid.extrude",
+      "solid.move",
+      "timeline.delete"
+    ],
+    "limits": {
+      "fuel": 100000000000,
+      "memory_mib": 128,
+      "deadline_ms": 30000
+    },
+    "entries": [
+      {
+        "name": "lightbox",
+        "kind": "command",
+        "effect": "edit",
+        "dialog_hook": true,
+        "slots": [
+          {
+            "kind": "ribbon",
+            "name": "Lightbox Frame"
+          },
+          {
+            "kind": "menu",
+            "name": "Lightbox Frame"
+          }
+        ],
+        "input_schema": {
+          "type": "object",
+          "description": "A lightbox frame's four boards, drawn with their joints, slots and add-ons, modelled and toolpathed",
+          "x-solidcraft-icon": "icons/lightbox-frame.svg",
+          "x-solidcraft-field-order": "declared",
+          "x-solidcraft-sections": "collapsible",
+          "x-solidcraft-preview": false,
+          "properties": {
+            "units": {
+              "title": "Units",
+              "description": "Units for the sizes below: a plain number is in these; a written unit (19 mm, 3/4 in) always wins",
+              "x-solidcraft-section": "Frame",
+              "type": "string",
+              "default": "mm",
+              "oneOf": [
+                {
+                  "const": "mm",
+                  "title": "Millimetres"
+                },
+                {
+                  "const": "in",
+                  "title": "Inches"
+                }
+              ]
+            },
+            "starter": {
+              "title": "Starter size",
+              "description": "A known-good frame to start from: it fills in the frame's sizes, slots, joint sizes and gap, and holds them while it is picked. Pick Custom to change them from there",
+              "type": "string",
+              "default": "custom",
+              "oneOf": [
+                {
+                  "const": "custom",
+                  "title": "Custom: the sizes below"
+                },
+                {
+                  "const": "a4-portrait",
+                  "title": "A4 lightbox, portrait (210 × 297 mm)"
+                },
+                {
+                  "const": "a4-landscape",
+                  "title": "A4 lightbox, landscape (297 × 210 mm)"
+                },
+                {
+                  "const": "letter-portrait",
+                  "title": "US Letter lightbox, portrait (216 × 279 mm)"
+                },
+                {
+                  "const": "letter-landscape",
+                  "title": "US Letter lightbox, landscape (279 × 216 mm)"
+                },
+                {
+                  "const": "square-200",
+                  "title": "Square, 200 × 200 mm"
+                },
+                {
+                  "const": "large-400x300",
+                  "title": "Large, 400 × 300 mm"
+                },
+                {
+                  "const": "a1-portrait",
+                  "title": "A1 movie poster, portrait (594 × 841 mm)"
+                },
+                {
+                  "const": "a1-landscape",
+                  "title": "A1 movie poster, landscape (841 × 594 mm)"
+                },
+                {
+                  "const": "b2-portrait",
+                  "title": "B2 movie poster, portrait (500 × 707 mm)"
+                },
+                {
+                  "const": "b2-landscape",
+                  "title": "B2 movie poster, landscape (707 × 500 mm)"
+                },
+                {
+                  "const": "8x10-portrait",
+                  "title": "8 × 10 in photo, portrait"
+                },
+                {
+                  "const": "8x10-landscape",
+                  "title": "8 × 10 in photo, landscape"
+                },
+                {
+                  "const": "11x14-portrait",
+                  "title": "11 × 14 in art, portrait"
+                },
+                {
+                  "const": "11x14-landscape",
+                  "title": "11 × 14 in art, landscape"
+                },
+                {
+                  "const": "16x20-portrait",
+                  "title": "16 × 20 in poster, portrait"
+                },
+                {
+                  "const": "16x20-landscape",
+                  "title": "16 × 20 in poster, landscape"
+                },
+                {
+                  "const": "27x40-portrait",
+                  "title": "27 × 40 in movie poster, portrait"
+                },
+                {
+                  "const": "27x40-landscape",
+                  "title": "27 × 40 in movie poster, landscape"
+                }
+              ]
+            },
+            "inner_width": {
+              "title": "Inner width",
+              "description": "The clear opening's width: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "300 mm"
+            },
+            "inner_height": {
+              "title": "Inner height",
+              "description": "The clear opening's height: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "200 mm"
+            },
+            "frame_depth": {
+              "title": "Frame depth",
+              "description": "Front to back: each board's width: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "50 mm"
+            },
+            "mat_thickness": {
+              "title": "Material thickness",
+              "description": "The stock the boards are cut from: the profile cuts through it: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "18 mm"
+            },
+            "dado_side": {
+              "title": "Dado boards",
+              "description": "Which pair receives: these span the full outside and carry the grooves, dadoes or rabbets; the other pair fits between them",
+              "type": "string",
+              "default": "sides",
+              "oneOf": [
+                {
+                  "const": "top_bottom",
+                  "title": "Top & Bottom"
+                },
+                {
+                  "const": "sides",
+                  "title": "Left & Right (sides)"
+                }
+              ]
+            },
+            "joint_type": {
+              "title": "Joint",
+              "description": "One joint for all four corners, cut on both mating boards so they interlock",
+              "x-solidcraft-section": "Corner Joint",
+              "type": "string",
+              "default": "td_half",
+              "oneOf": [
+                {
+                  "const": "butt",
+                  "title": "Butt"
+                },
+                {
+                  "const": "rabbet",
+                  "title": "Rabbet"
+                },
+                {
+                  "const": "dado_through",
+                  "title": "Through dado"
+                },
+                {
+                  "const": "dado_blind",
+                  "title": "Stopped (blind) dado"
+                },
+                {
+                  "const": "td_through",
+                  "title": "Through tongue & dado"
+                },
+                {
+                  "const": "td_half",
+                  "title": "Half-blind tongue & dado"
+                },
+                {
+                  "const": "td_blind",
+                  "title": "Blind tongue & dado"
+                },
+                {
+                  "const": "box",
+                  "title": "Box / finger joint"
+                },
+                {
+                  "const": "half_lap",
+                  "title": "Half-lap (corner lap on edge)"
+                },
+                {
+                  "const": "mortise_tenon",
+                  "title": "Mortise & tenon"
+                }
+              ]
+            },
+            "joint_depth": {
+              "title": "Joint depth",
+              "description": "How far the tongue, tenon or end seats: the dado's depth: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "9 mm",
+              "x-solidcraft-visible-when": {
+                "any": [
+                  {
+                    "field": "joint_type",
+                    "eq": "dado_through"
+                  },
+                  {
+                    "field": "joint_type",
+                    "eq": "dado_blind"
+                  },
+                  {
+                    "field": "joint_type",
+                    "eq": "td_through"
+                  },
+                  {
+                    "field": "joint_type",
+                    "eq": "td_half"
+                  },
+                  {
+                    "field": "joint_type",
+                    "eq": "td_blind"
+                  },
+                  {
+                    "field": "joint_type",
+                    "eq": "mortise_tenon"
+                  }
+                ]
+              }
+            },
+            "tongue_thickness": {
+              "title": "Tongue / tenon thickness",
+              "description": "The groove's width, and a rabbet's lip: about a third of the material: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "6 mm",
+              "x-solidcraft-visible-when": {
+                "any": [
+                  {
+                    "field": "joint_type",
+                    "eq": "rabbet"
+                  },
+                  {
+                    "field": "joint_type",
+                    "eq": "td_through"
+                  },
+                  {
+                    "field": "joint_type",
+                    "eq": "td_half"
+                  },
+                  {
+                    "field": "joint_type",
+                    "eq": "td_blind"
+                  },
+                  {
+                    "field": "joint_type",
+                    "eq": "mortise_tenon"
+                  }
+                ]
+              }
+            },
+            "blind_stop": {
+              "title": "Blind stop",
+              "description": "How far a stopped joint stops short of the front face (a blind one, of both faces): a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "8 mm",
+              "x-solidcraft-visible-when": {
+                "any": [
+                  {
+                    "field": "joint_type",
+                    "eq": "dado_blind"
+                  },
+                  {
+                    "field": "joint_type",
+                    "eq": "td_half"
+                  },
+                  {
+                    "field": "joint_type",
+                    "eq": "td_blind"
+                  }
+                ]
+              }
+            },
+            "tenon_width": {
+              "title": "Tenon width",
+              "description": "The tenon's width across the board's depth, centred: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "20 mm",
+              "x-solidcraft-visible-when": {
+                "any": [
+                  {
+                    "field": "joint_type",
+                    "eq": "mortise_tenon"
+                  }
+                ]
+              }
+            },
+            "finger_count": {
+              "title": "Finger count",
+              "description": "Fingers on each end",
+              "type": "string",
+              "default": "5",
+              "x-solidcraft-visible-when": {
+                "any": [
+                  {
+                    "field": "joint_type",
+                    "eq": "box"
+                  }
+                ]
+              }
+            },
+            "corner_relief": {
+              "title": "Dogbone corner relief",
+              "description": "A round bit can't cut a square inside corner. On: a dogbone (the bit's circle) in each inside corner a square part seats in, at the fingers' and tongues' roots and in the dado and mortise corners, and the pockets run past the board's edges, so the joints close. Sized from the end mill",
+              "type": "boolean",
+              "default": true
+            },
+            "slot1_enable": {
+              "title": "Slot 1",
+              "description": "A groove the full length of every board, holding a panel",
+              "x-solidcraft-section": "Panel Slots",
+              "type": "boolean",
+              "default": true
+            },
+            "slot1_material": {
+              "title": "Slot 1 material",
+              "description": "What the panel is: it names the slot's sketch and toolpath",
+              "type": "string",
+              "default": "acrylic",
+              "oneOf": [
+                {
+                  "const": "acrylic",
+                  "title": "Acrylic"
+                },
+                {
+                  "const": "plywood",
+                  "title": "Plywood"
+                }
+              ],
+              "x-solidcraft-visible-when": {
+                "field": "slot1_enable",
+                "eq": true
+              }
+            },
+            "slot1_width": {
+              "title": "Slot 1 width",
+              "description": "The panel's thickness plus its clearance: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "3 mm",
+              "x-solidcraft-visible-when": {
+                "field": "slot1_enable",
+                "eq": true
+              }
+            },
+            "slot1_depth": {
+              "title": "Slot 1 depth",
+              "description": "How deep the groove is cut: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "8 mm",
+              "x-solidcraft-visible-when": {
+                "field": "slot1_enable",
+                "eq": true
+              }
+            },
+            "slot1_setback": {
+              "title": "Slot 1 setback",
+              "description": "From the back face to the groove's near wall: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "5 mm",
+              "x-solidcraft-visible-when": {
+                "field": "slot1_enable",
+                "eq": true
+              }
+            },
+            "slot2_enable": {
+              "title": "Slot 2",
+              "description": "A groove the full length of every board, holding a panel",
+              "type": "boolean",
+              "default": false
+            },
+            "slot2_material": {
+              "title": "Slot 2 material",
+              "description": "What the panel is: it names the slot's sketch and toolpath",
+              "type": "string",
+              "default": "plywood",
+              "oneOf": [
+                {
+                  "const": "acrylic",
+                  "title": "Acrylic"
+                },
+                {
+                  "const": "plywood",
+                  "title": "Plywood"
+                }
+              ],
+              "x-solidcraft-visible-when": {
+                "field": "slot2_enable",
+                "eq": true
+              }
+            },
+            "slot2_width": {
+              "title": "Slot 2 width",
+              "description": "The panel's thickness plus its clearance: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "6 mm",
+              "x-solidcraft-visible-when": {
+                "field": "slot2_enable",
+                "eq": true
+              }
+            },
+            "slot2_depth": {
+              "title": "Slot 2 depth",
+              "description": "How deep the groove is cut: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "8 mm",
+              "x-solidcraft-visible-when": {
+                "field": "slot2_enable",
+                "eq": true
+              }
+            },
+            "slot2_setback": {
+              "title": "Slot 2 setback",
+              "description": "From the back face to the groove's near wall: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "30 mm",
+              "x-solidcraft-visible-when": {
+                "field": "slot2_enable",
+                "eq": true
+              }
+            },
+            "slot3_enable": {
+              "title": "Slot 3",
+              "description": "A groove the full length of every board, holding a panel",
+              "type": "boolean",
+              "default": false
+            },
+            "slot3_material": {
+              "title": "Slot 3 material",
+              "description": "What the panel is: it names the slot's sketch and toolpath",
+              "type": "string",
+              "default": "acrylic",
+              "oneOf": [
+                {
+                  "const": "acrylic",
+                  "title": "Acrylic"
+                },
+                {
+                  "const": "plywood",
+                  "title": "Plywood"
+                }
+              ],
+              "x-solidcraft-visible-when": {
+                "field": "slot3_enable",
+                "eq": true
+              }
+            },
+            "slot3_width": {
+              "title": "Slot 3 width",
+              "description": "The panel's thickness plus its clearance: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "3 mm",
+              "x-solidcraft-visible-when": {
+                "field": "slot3_enable",
+                "eq": true
+              }
+            },
+            "slot3_depth": {
+              "title": "Slot 3 depth",
+              "description": "How deep the groove is cut: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "8 mm",
+              "x-solidcraft-visible-when": {
+                "field": "slot3_enable",
+                "eq": true
+              }
+            },
+            "slot3_setback": {
+              "title": "Slot 3 setback",
+              "description": "From the back face to the groove's near wall: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "15 mm",
+              "x-solidcraft-visible-when": {
+                "field": "slot3_enable",
+                "eq": true
+              }
+            },
+            "panel_min_web": {
+              "title": "Minimum web",
+              "description": "The least wood left between two slots, or under a groove: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "3 mm"
+            },
+            "piece_gap": {
+              "title": "Gap between pieces",
+              "description": "Space between the boards on the sheet: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "x-solidcraft-section": "Layout",
+              "type": "string",
+              "default": "10 mm"
+            },
+            "origin_x": {
+              "title": "Origin X",
+              "description": "The layout's corner from the material's corner, across: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "10 mm"
+            },
+            "origin_y": {
+              "title": "Origin Y",
+              "description": "The layout's corner from the material's corner, up: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "10 mm"
+            },
+            "led_enable": {
+              "title": "LED strip dado",
+              "description": "A dado in the inside face of all four boards, for an LED strip round the inside",
+              "x-solidcraft-section": "LED Lighting",
+              "type": "boolean",
+              "default": false
+            },
+            "led_width": {
+              "title": "Dado width",
+              "description": "The strip's width plus clearance: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "1/2 in",
+              "x-solidcraft-visible-when": {
+                "field": "led_enable",
+                "eq": true
+              }
+            },
+            "led_depth": {
+              "title": "Dado depth",
+              "description": "How deep the dado is cut: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "3/16 in",
+              "x-solidcraft-visible-when": {
+                "field": "led_enable",
+                "eq": true
+              }
+            },
+            "led_place": {
+              "title": "Position",
+              "description": "Where the dado runs across the boards' depth",
+              "type": "string",
+              "default": "slot",
+              "oneOf": [
+                {
+                  "const": "slot",
+                  "title": "Above a panel slot"
+                },
+                {
+                  "const": "setback",
+                  "title": "At a setback from the back face"
+                }
+              ],
+              "x-solidcraft-visible-when": {
+                "field": "led_enable",
+                "eq": true
+              }
+            },
+            "led_slot": {
+              "title": "Above",
+              "description": "The slot the dado goes in front of",
+              "type": "string",
+              "default": "back",
+              "oneOf": [
+                {
+                  "const": "back",
+                  "title": "The back plate (the plywood slot nearest the back)"
+                },
+                {
+                  "const": "1",
+                  "title": "Slot 1"
+                },
+                {
+                  "const": "2",
+                  "title": "Slot 2"
+                },
+                {
+                  "const": "3",
+                  "title": "Slot 3"
+                }
+              ],
+              "x-solidcraft-visible-when": {
+                "all": [
+                  {
+                    "field": "led_enable",
+                    "eq": true
+                  },
+                  {
+                    "field": "led_place",
+                    "eq": "slot"
+                  }
+                ]
+              }
+            },
+            "led_gap": {
+              "title": "Distance above the slot",
+              "description": "From where the slot starts (its back wall) to where the dado starts, towards the front: a 1/4 in back plate dado 1/4 in from the back puts the LED dado at 3/4 in: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "1/2 in",
+              "x-solidcraft-visible-when": {
+                "all": [
+                  {
+                    "field": "led_enable",
+                    "eq": true
+                  },
+                  {
+                    "field": "led_place",
+                    "eq": "slot"
+                  }
+                ]
+              }
+            },
+            "led_setback": {
+              "title": "Setback",
+              "description": "From the back face to the dado's near wall: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "11 mm",
+              "x-solidcraft-visible-when": {
+                "all": [
+                  {
+                    "field": "led_enable",
+                    "eq": true
+                  },
+                  {
+                    "field": "led_place",
+                    "eq": "setback"
+                  }
+                ]
+              }
+            },
+            "led_stopped": {
+              "title": "Stopped at both ends",
+              "description": "The dado runs only along the opening's edge, stopping at the inside corners where the mating boards cover its ends, so it shows on no outside face. Off: the full length of every board",
+              "type": "boolean",
+              "default": true,
+              "x-solidcraft-visible-when": {
+                "field": "led_enable",
+                "eq": true
+              }
+            },
+            "cable_enable": {
+              "title": "Power cable pass-through",
+              "description": "One round hole through a board for the power cable",
+              "x-solidcraft-section": "Cable Hole",
+              "type": "boolean",
+              "default": false
+            },
+            "cable_board": {
+              "title": "Board",
+              "description": "Which pair the hole goes through",
+              "type": "string",
+              "default": "receiving",
+              "oneOf": [
+                {
+                  "const": "receiving",
+                  "title": "Receiving (full-span)"
+                },
+                {
+                  "const": "inserting",
+                  "title": "Inserting (between)"
+                }
+              ],
+              "x-solidcraft-visible-when": {
+                "field": "cable_enable",
+                "eq": true
+              }
+            },
+            "cable_which": {
+              "title": "Which board",
+              "description": "The first or second of the pair, as laid out",
+              "type": "string",
+              "default": "first",
+              "oneOf": [
+                {
+                  "const": "first",
+                  "title": "First"
+                },
+                {
+                  "const": "second",
+                  "title": "Second"
+                }
+              ],
+              "x-solidcraft-visible-when": {
+                "field": "cable_enable",
+                "eq": true
+              }
+            },
+            "cable_dia": {
+              "title": "Hole diameter",
+              "description": "The cable hole's diameter: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "8 mm",
+              "x-solidcraft-visible-when": {
+                "field": "cable_enable",
+                "eq": true
+              }
+            },
+            "cable_along": {
+              "title": "Along the board",
+              "description": "The hole's centre from the board's left end: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "30 mm",
+              "x-solidcraft-visible-when": {
+                "field": "cable_enable",
+                "eq": true
+              }
+            },
+            "cable_depthpos": {
+              "title": "From the back",
+              "description": "The hole's centre from the back face: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "25 mm",
+              "x-solidcraft-visible-when": {
+                "field": "cable_enable",
+                "eq": true
+              }
+            },
+            "mount_enable": {
+              "title": "Wall-mount hardware",
+              "description": "Round holes or keyhole slots on a board, to hang the frame",
+              "x-solidcraft-section": "Wall Mount",
+              "type": "boolean",
+              "default": false
+            },
+            "mount_type": {
+              "title": "Type",
+              "description": "Round holes go through; keyholes are pocketed",
+              "type": "string",
+              "default": "round",
+              "oneOf": [
+                {
+                  "const": "round",
+                  "title": "Round holes"
+                },
+                {
+                  "const": "keyhole",
+                  "title": "Keyhole slots"
+                }
+              ],
+              "x-solidcraft-visible-when": {
+                "field": "mount_enable",
+                "eq": true
+              }
+            },
+            "mount_board": {
+              "title": "Board",
+              "description": "Which pair the holes go in",
+              "type": "string",
+              "default": "receiving",
+              "oneOf": [
+                {
+                  "const": "receiving",
+                  "title": "Receiving (full-span)"
+                },
+                {
+                  "const": "inserting",
+                  "title": "Inserting (between)"
+                }
+              ],
+              "x-solidcraft-visible-when": {
+                "field": "mount_enable",
+                "eq": true
+              }
+            },
+            "mount_which": {
+              "title": "Which board",
+              "description": "The first or second of the pair, as laid out",
+              "type": "string",
+              "default": "first",
+              "oneOf": [
+                {
+                  "const": "first",
+                  "title": "First"
+                },
+                {
+                  "const": "second",
+                  "title": "Second"
+                }
+              ],
+              "x-solidcraft-visible-when": {
+                "field": "mount_enable",
+                "eq": true
+              }
+            },
+            "mount_count": {
+              "title": "Count",
+              "description": "How many",
+              "type": "string",
+              "default": "2",
+              "oneOf": [
+                {
+                  "const": "1",
+                  "title": "1, centred"
+                },
+                {
+                  "const": "2",
+                  "title": "2, inset from the ends"
+                }
+              ],
+              "x-solidcraft-visible-when": {
+                "field": "mount_enable",
+                "eq": true
+              }
+            },
+            "mount_inset": {
+              "title": "Inset from the ends",
+              "description": "Two holes: each centre from its end: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "40 mm",
+              "x-solidcraft-visible-when": {
+                "all": [
+                  {
+                    "field": "mount_enable",
+                    "eq": true
+                  },
+                  {
+                    "field": "mount_count",
+                    "eq": "2"
+                  }
+                ]
+              }
+            },
+            "mount_dia": {
+              "title": "Hole / head diameter",
+              "description": "A round hole's diameter, or a keyhole's head: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "8 mm",
+              "x-solidcraft-visible-when": {
+                "field": "mount_enable",
+                "eq": true
+              }
+            },
+            "mount_depthpos": {
+              "title": "From the back",
+              "description": "The hole's (or keyhole head's) centre from the back face: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "10 mm",
+              "x-solidcraft-visible-when": {
+                "field": "mount_enable",
+                "eq": true
+              }
+            },
+            "mount_slot": {
+              "title": "Slot width",
+              "description": "The keyhole slot's width: the screw's shank plus clearance: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "4 mm",
+              "x-solidcraft-visible-when": {
+                "all": [
+                  {
+                    "field": "mount_enable",
+                    "eq": true
+                  },
+                  {
+                    "field": "mount_type",
+                    "eq": "keyhole"
+                  }
+                ]
+              }
+            },
+            "mount_travel": {
+              "title": "Slot travel",
+              "description": "From the head's centre to the slot end's centre, towards the front: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "10 mm",
+              "x-solidcraft-visible-when": {
+                "all": [
+                  {
+                    "field": "mount_enable",
+                    "eq": true
+                  },
+                  {
+                    "field": "mount_type",
+                    "eq": "keyhole"
+                  }
+                ]
+              }
+            },
+            "mount_depth": {
+              "title": "Keyhole depth",
+              "description": "How deep the keyholes are pocketed: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "6 mm",
+              "x-solidcraft-visible-when": {
+                "all": [
+                  {
+                    "field": "mount_enable",
+                    "eq": true
+                  },
+                  {
+                    "field": "mount_type",
+                    "eq": "keyhole"
+                  }
+                ]
+              }
+            },
+            "back_enable": {
+              "title": "Removable back panel",
+              "description": "An extra board for the back, with screw holes or magnet pockets",
+              "x-solidcraft-section": "Back Panel",
+              "type": "boolean",
+              "default": false
+            },
+            "back_fit": {
+              "title": "Fit",
+              "description": "Over the frame's outside, or inside its opening",
+              "type": "string",
+              "default": "overlay",
+              "oneOf": [
+                {
+                  "const": "overlay",
+                  "title": "Overlay (covers the outside)"
+                },
+                {
+                  "const": "inset",
+                  "title": "Inset (drops in)"
+                }
+              ],
+              "x-solidcraft-visible-when": {
+                "field": "back_enable",
+                "eq": true
+              }
+            },
+            "back_clearance": {
+              "title": "Inset clearance",
+              "description": "An inset panel's clearance each side: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "0.5 mm",
+              "x-solidcraft-visible-when": {
+                "all": [
+                  {
+                    "field": "back_enable",
+                    "eq": true
+                  },
+                  {
+                    "field": "back_fit",
+                    "eq": "inset"
+                  }
+                ]
+              }
+            },
+            "back_thickness": {
+              "title": "Back thickness",
+              "description": "Your back stock's thickness, for the cut list (the panel is drawn on this sheet): a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "6 mm",
+              "x-solidcraft-visible-when": {
+                "field": "back_enable",
+                "eq": true
+              }
+            },
+            "back_fastener": {
+              "title": "Fasteners",
+              "description": "Screw holes round the edge, or a magnet pocket in each corner",
+              "type": "string",
+              "default": "screws",
+              "oneOf": [
+                {
+                  "const": "screws",
+                  "title": "Screws (through)"
+                },
+                {
+                  "const": "magnets",
+                  "title": "Magnets (corners)"
+                }
+              ],
+              "x-solidcraft-visible-when": {
+                "field": "back_enable",
+                "eq": true
+              }
+            },
+            "back_inset": {
+              "title": "Fastener inset",
+              "description": "Each fastener's centre from the panel's edges: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "12 mm",
+              "x-solidcraft-visible-when": {
+                "field": "back_enable",
+                "eq": true
+              }
+            },
+            "back_screw_dia": {
+              "title": "Screw hole diameter",
+              "description": "The screw holes' diameter: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "4 mm",
+              "x-solidcraft-visible-when": {
+                "all": [
+                  {
+                    "field": "back_enable",
+                    "eq": true
+                  },
+                  {
+                    "field": "back_fastener",
+                    "eq": "screws"
+                  }
+                ]
+              }
+            },
+            "back_per_side": {
+              "title": "Screws per side",
+              "description": "Along each edge, the corners shared",
+              "type": "string",
+              "default": "2",
+              "x-solidcraft-visible-when": {
+                "all": [
+                  {
+                    "field": "back_enable",
+                    "eq": true
+                  },
+                  {
+                    "field": "back_fastener",
+                    "eq": "screws"
+                  }
+                ]
+              }
+            },
+            "magnet_dia": {
+              "title": "Magnet diameter",
+              "description": "The magnet pockets' diameter: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "10 mm",
+              "x-solidcraft-visible-when": {
+                "all": [
+                  {
+                    "field": "back_enable",
+                    "eq": true
+                  },
+                  {
+                    "field": "back_fastener",
+                    "eq": "magnets"
+                  }
+                ]
+              }
+            },
+            "magnet_depth": {
+              "title": "Magnet depth",
+              "description": "How deep the magnet pockets are: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "5 mm",
+              "x-solidcraft-visible-when": {
+                "all": [
+                  {
+                    "field": "back_enable",
+                    "eq": true
+                  },
+                  {
+                    "field": "back_fastener",
+                    "eq": "magnets"
+                  }
+                ]
+              }
+            },
+            "divider_enable": {
+              "title": "Middle divider or shelf",
+              "description": "Extra boards across the opening, seated in dadoes or butted",
+              "x-solidcraft-section": "Divider / Shelf",
+              "type": "boolean",
+              "default": false
+            },
+            "divider_orient": {
+              "title": "Orientation",
+              "description": "A shelf spans the width; a divider the height",
+              "type": "string",
+              "default": "horizontal",
+              "oneOf": [
+                {
+                  "const": "horizontal",
+                  "title": "Horizontal (shelf)"
+                },
+                {
+                  "const": "vertical",
+                  "title": "Vertical (divider)"
+                }
+              ],
+              "x-solidcraft-visible-when": {
+                "field": "divider_enable",
+                "eq": true
+              }
+            },
+            "divider_count": {
+              "title": "Count",
+              "description": "How many, spaced evenly",
+              "type": "string",
+              "default": "1",
+              "x-solidcraft-visible-when": {
+                "field": "divider_enable",
+                "eq": true
+              }
+            },
+            "divider_fit": {
+              "title": "Fit",
+              "description": "Seated in dadoes cut in the boards it meets, or butted",
+              "type": "string",
+              "default": "dado",
+              "oneOf": [
+                {
+                  "const": "dado",
+                  "title": "Dado into the sides"
+                },
+                {
+                  "const": "butt",
+                  "title": "Butt (no dado)"
+                }
+              ],
+              "x-solidcraft-visible-when": {
+                "field": "divider_enable",
+                "eq": true
+              }
+            },
+            "divider_dado_depth": {
+              "title": "Dado depth",
+              "description": "How deep the dadoes are; the boards are this much longer each end: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "6 mm",
+              "x-solidcraft-visible-when": {
+                "all": [
+                  {
+                    "field": "divider_enable",
+                    "eq": true
+                  },
+                  {
+                    "field": "divider_fit",
+                    "eq": "dado"
+                  }
+                ]
+              }
+            },
+            "divider_front_setback": {
+              "title": "Front setback",
+              "description": "How far back from the front face the divider stops: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "0 mm",
+              "x-solidcraft-visible-when": {
+                "field": "divider_enable",
+                "eq": true
+              }
+            },
+            "corner_enable": {
+              "title": "Outer corner radius or chamfer",
+              "description": "Soften the receiving boards' outer corners (not with the box joint or the half-lap)",
+              "x-solidcraft-section": "Corners and Bulbs",
+              "type": "boolean",
+              "default": false
+            },
+            "corner_type": {
+              "title": "Corner",
+              "description": "Rounded or cut off",
+              "type": "string",
+              "default": "radius",
+              "oneOf": [
+                {
+                  "const": "radius",
+                  "title": "Radius"
+                },
+                {
+                  "const": "chamfer",
+                  "title": "Chamfer"
+                }
+              ],
+              "x-solidcraft-visible-when": {
+                "field": "corner_enable",
+                "eq": true
+              }
+            },
+            "corner_size": {
+              "title": "Corner size",
+              "description": "The radius, or the chamfer's leg: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "10 mm",
+              "x-solidcraft-visible-when": {
+                "field": "corner_enable",
+                "eq": true
+              }
+            },
+            "marquee_enable": {
+              "title": "Marquee bulb holes",
+              "description": "A face board the size of the frame's front, cut from the sheet with a ring of bulb holes through it",
+              "type": "boolean",
+              "default": false
+            },
+            "marquee_dia": {
+              "title": "Bulb hole diameter",
+              "description": "Each bulb's hole: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "12 mm",
+              "x-solidcraft-visible-when": {
+                "field": "marquee_enable",
+                "eq": true
+              }
+            },
+            "marquee_inset": {
+              "title": "Edge inset",
+              "description": "Each hole's centre from the face's edges: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "15 mm",
+              "x-solidcraft-visible-when": {
+                "field": "marquee_enable",
+                "eq": true
+              }
+            },
+            "marquee_count_w": {
+              "title": "Bulbs across",
+              "description": "Along the top and bottom, the corners shared",
+              "type": "string",
+              "default": "6",
+              "x-solidcraft-visible-when": {
+                "field": "marquee_enable",
+                "eq": true
+              }
+            },
+            "marquee_count_h": {
+              "title": "Bulbs up",
+              "description": "Up each side, the corners shared",
+              "type": "string",
+              "default": "4",
+              "x-solidcraft-visible-when": {
+                "field": "marquee_enable",
+                "eq": true
+              }
+            },
+            "labels_enable": {
+              "title": "Engraved part labels",
+              "description": "Each board's name engraved on its face, in single-stroke capitals",
+              "x-solidcraft-section": "Labels and Lists",
+              "type": "boolean",
+              "default": false
+            },
+            "label_height": {
+              "title": "Text height",
+              "description": "The capitals' height: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "12 mm",
+              "x-solidcraft-visible-when": {
+                "field": "labels_enable",
+                "eq": true
+              }
+            },
+            "label_depth": {
+              "title": "Engrave depth",
+              "description": "How deep the labels are cut: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "1 mm",
+              "x-solidcraft-visible-when": {
+                "field": "labels_enable",
+                "eq": true
+              }
+            },
+            "cutlist_enable": {
+              "title": "Cut list",
+              "description": "A parts list in the run's reply: the boards, panels, back and dividers with their sizes",
+              "type": "boolean",
+              "default": true
+            },
+            "sheet_enable": {
+              "title": "Sheet fit check",
+              "description": "Say whether the layout fits one sheet",
+              "type": "boolean",
+              "default": false
+            },
+            "sheet_width": {
+              "title": "Sheet width",
+              "description": "The sheet's width: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "1220 mm",
+              "x-solidcraft-visible-when": {
+                "field": "sheet_enable",
+                "eq": true
+              }
+            },
+            "sheet_length": {
+              "title": "Sheet length",
+              "description": "The sheet's length: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "2440 mm",
+              "x-solidcraft-visible-when": {
+                "field": "sheet_enable",
+                "eq": true
+              }
+            },
+            "create_model": {
+              "title": "Make a 3D model",
+              "description": "Build each board as a solid with its pockets cut, named LF Left, LF Right…; running it again replaces them",
+              "x-solidcraft-section": "3D Model",
+              "type": "boolean",
+              "default": true
+            },
+            "model_assembled": {
+              "title": "Assemble the frame",
+              "description": "Also put a copy of each board where it goes in the frame, beside the layout, with the panels in their slots, and check that the corners close: any boards that overlap are listed in the reply's warnings",
+              "type": "boolean",
+              "default": true,
+              "x-solidcraft-visible-when": {
+                "field": "create_model",
+                "eq": true
+              }
+            },
+            "create_toolpaths": {
+              "title": "Create toolpaths",
+              "description": "Have the design's routing commands make the toolpaths over the drawings, each named with its depth: the slots, the joint pockets and each add-on pocketed, the labels engraved, then the boards cut free with tabs. The run also sets the job's material: big enough for the layout and its margins, never made smaller, and the material's thickness",
+              "x-solidcraft-section": "Toolpaths",
+              "type": "boolean",
+              "default": false
+            },
+            "finish_tool": {
+              "title": "End mill",
+              "description": "The end mill that cuts every pocket and the profile from the design's routing tools (the ones the Routing tab holds): only the tools that can cut it are offered, and the line under the field shows the picked tool's size, speeds and feeds the design holds for it. None: the diameter set below",
+              "$ref": "#/$defs/tool",
+              "x-solidcraft-visible-when": {
+                "field": "create_toolpaths",
+                "eq": true
+              }
+            },
+            "bit_diameter": {
+              "title": "End mill diameter",
+              "description": "The end mill's diameter, with Tool › None: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "3 mm",
+              "x-solidcraft-visible-when": {
+                "all": [
+                  {
+                    "field": "create_toolpaths",
+                    "eq": true
+                  },
+                  {
+                    "field": "finish_tool",
+                    "eq": "none"
+                  }
+                ]
+              }
+            },
+            "auto_correct": {
+              "title": "Auto-correct fixable sizes",
+              "description": "Before drawing: widen a slot no wider than the bit, make a slot that is too deep or too shallow the right depth, and widen the gap for the profile's roughing bit. Each fix is listed in the reply. Off: such a slot's toolpath is skipped, or it is cut as it is, and said",
+              "type": "boolean",
+              "default": true,
+              "x-solidcraft-visible-when": {
+                "field": "create_toolpaths",
+                "eq": true
+              }
+            },
+            "rough_enable": {
+              "title": "Two-tool pocketing",
+              "description": "Rough each pocket with a bigger bit first, leaving the finishing allowance for the end mill",
+              "type": "boolean",
+              "default": false,
+              "x-solidcraft-visible-when": {
+                "field": "create_toolpaths",
+                "eq": true
+              }
+            },
+            "rough_tool": {
+              "title": "Roughing bit",
+              "description": "The roughing end mill: the same size as the end mill or bigger from the design's routing tools (the ones the Routing tab holds): only the tools that can cut it are offered, and the line under the field shows the picked tool's size, speeds and feeds the design holds for it. None: the diameter set below",
+              "$ref": "#/$defs/tool",
+              "x-solidcraft-visible-when": {
+                "all": [
+                  {
+                    "field": "create_toolpaths",
+                    "eq": true
+                  },
+                  {
+                    "field": "rough_enable",
+                    "eq": true
+                  }
+                ]
+              }
+            },
+            "rough_bit_diameter": {
+              "title": "Roughing bit diameter",
+              "description": "The roughing bit's diameter, with Tool › None: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "6 mm",
+              "x-solidcraft-visible-when": {
+                "all": [
+                  {
+                    "field": "create_toolpaths",
+                    "eq": true
+                  },
+                  {
+                    "field": "rough_enable",
+                    "eq": true
+                  },
+                  {
+                    "field": "rough_tool",
+                    "eq": "none"
+                  }
+                ]
+              }
+            },
+            "finish_allowance": {
+              "title": "Finishing allowance",
+              "description": "What the roughing pass leaves on each pocket's walls and floor for the end mill: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "0.3 mm",
+              "x-solidcraft-visible-when": {
+                "all": [
+                  {
+                    "field": "create_toolpaths",
+                    "eq": true
+                  },
+                  {
+                    "field": "rough_enable",
+                    "eq": true
+                  }
+                ]
+              }
+            },
+            "rough_profile": {
+              "title": "Also rough the profile",
+              "description": "Rough the boards' outside profile too; the roughing bit must be no wider than the gap between pieces",
+              "type": "boolean",
+              "default": false,
+              "x-solidcraft-visible-when": {
+                "all": [
+                  {
+                    "field": "create_toolpaths",
+                    "eq": true
+                  },
+                  {
+                    "field": "rough_enable",
+                    "eq": true
+                  }
+                ]
+              }
+            },
+            "profile_finish_allowance": {
+              "title": "Profile finishing allowance",
+              "description": "What the profile's roughing pass leaves on the boards' edges; blank: the finishing allowance. a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "",
+              "x-solidcraft-visible-when": {
+                "all": [
+                  {
+                    "field": "create_toolpaths",
+                    "eq": true
+                  },
+                  {
+                    "field": "rough_enable",
+                    "eq": true
+                  },
+                  {
+                    "field": "rough_profile",
+                    "eq": true
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    ]
+  }
+}
