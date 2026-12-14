@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Lightbox Frame</title>
+  <path d="M8 10L56 10L56 54L8 54Z" fill="#b8c3cf" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round"/>
+  <path d="M17 19L47 19L47 45L17 45Z" fill="#b9ddf8" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round"/>
+  <path d="M8 10L17 19M56 10L47 19M56 54L47 45M8 54L17 45" fill="none" stroke="#34465b" stroke-width="1.8" stroke-linecap="round"/>
+  <path d="M22 24L42 24L42 40L22 40Z" fill="#f1d2af" stroke="#c06f00" stroke-width="1.8" stroke-linejoin="round"/>
+  <path d="M27 32L37 32M32 27L32 37" fill="none" stroke="#c06f00" stroke-width="1.8" stroke-linecap="round"/>
+</svg>

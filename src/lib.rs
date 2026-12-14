@@ -1,0 +1,411 @@
+//! SolidCraft's "CAMCarve Lightbox Frame" plugin, ported from Mark's Lightbox Frame Creator
+//! gadget for Vectric VCarve: a dialog of the frame's sizes, corner joint, panel slots and
+//! add-ons that draws the four boards (and any back panel and dividers) laid flat as sketches on
+//! the material's top, models them, cut and assembled, and writes the gadget's toolpaths into the
+//! design with its own routing commands: drawn, timed, and editable from the Routing tab like one
+//! made from its own form. Every sketch it draws is named `LF_…`, every toolpath `LF - …`; a
+//! re-run deletes the last run's first.
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo))]
+
+wit_bindgen::generate!({ world: "lightbox", path: "wit/plugin.wit" });
+
+use craft::plugin::commands;
+use craft::plugin::types::{CommandFailure, FieldFailure, PluginError};
+use serde_json::{Value, json};
+use std::cell::Cell;
+use std::collections::HashMap;
+
+mod font;
+mod form;
+mod frame;
+mod geom;
+mod model;
+mod routing;
+mod tools;
+
+use frame::{Layer, Plan, Spec};
+use geom::Run;
+use routing::Pick;
+
+struct Plugin;
+
+/// The manifest, for the dialog's length defaults.
+const MANIFEST: &str = include_str!("../plugin.json");
+
+const ENTRY: &str = "lightbox";
+
+fn bad(field: &str, reason: impl Into<String>) -> PluginError {
+    PluginError::InvalidInput(FieldFailure { field: field.into(), reason: reason.into() })
+}
+
+thread_local! {
+    /// Host commands this run has made so far. The guard below keeps a run inside a budget
+    /// even if the design holds leftovers from elsewhere.
+    static CALLS: Cell<usize> = const { Cell::new(0) };
+}
+
+/// The most host commands a run makes: the count is checked against this before anything is
+/// drawn, so a run that doesn't fit never starts.
+const CALL_BUDGET: usize = 250;
+
+fn run(cmd: &str, params: &Value) -> Result<Value, PluginError> {
+    if CALLS.get() >= CALL_BUDGET {
+        return Err(PluginError::LimitExceeded(format!("this run has made {CALL_BUDGET} host commands: build fewer frames at a time")));
+    }
+    CALLS.set(CALLS.get() + 1);
+    let reply = commands::run(cmd, &params.to_string())?;
+    serde_json::from_str(&reply)
+        .map_err(|e| PluginError::CommandFailed(CommandFailure { command: cmd.into(), reason: format!("reply is not JSON: {e}") }))
+}
+
+/// The last run's sketches, model features and any toolpath's drawing, newest first: what a
+/// re-run deletes. Sketches and model features are named `LF_…`; a toolpath's drawing is named
+/// after its toolpath, `LF - … toolpath`.
+fn last_run() -> Result<Vec<String>, PluginError> {
+    let doc = run("document.inspect", &json!({ "timeline": "summary", "bodies": false }))?;
+    Ok(doc["timeline"]
+        .as_array()
+        .map(|tl| {
+            tl.iter()
+                .rev()
+                .filter_map(|f| f["name"].as_str())
+                .filter(|n| n.starts_with(frame::PREFIX) || n.starts_with(routing::PREFIX))
+                .map(String::from)
+                .collect()
+        })
+        .unwrap_or_default())
+}
+
+/// A drawn sketch: its id and its curve ids, in the order drawn.
+#[derive(Default)]
+struct Drawn {
+    id: u64,
+    curves: Vec<String>,
+}
+
+fn curves(reply: &Value) -> Vec<String> {
+    reply["created"]["curves"].as_array().map(|a| a.iter().filter_map(|c| c.as_str().map(String::from)).collect()).unwrap_or_default()
+}
+
+/// Host calls drawing takes: a create and a finish a sketch, one a run of a shape.
+fn draw_calls(plan: &Plan) -> usize {
+    plan.layers.iter().map(|(_, shapes)| 2 + shapes.iter().map(|s| s.runs().len()).sum::<usize>()).sum()
+}
+
+fn draw(plan: &Plan) -> Result<HashMap<Layer, Drawn>, PluginError> {
+    let mut out = HashMap::new();
+    for (layer, shapes) in &plan.layers {
+        run("sketch.create", &json!({ "plane": "XY", "name": layer.sketch() }))?;
+        let mut d = Drawn::default();
+        for r in shapes.iter().flat_map(geom::Shape::runs) {
+            let (cmd, params) = match r {
+                Run::Lines { points, closed } => ("sketch.line", json!({ "points": points, "closed": closed })),
+                Run::Arc { start, mid, end } => ("sketch.arc.three_point", json!({ "start": start, "through": mid, "end": end })),
+                Run::Circle { c, r } => ("sketch.circle.center", json!({ "center": c, "radius": r })),
+            };
+            d.curves.extend(curves(&run(cmd, &params)?));
+        }
+        let done = run("sketch.finish", &json!({}))?;
+        d.id = done["sketch"].as_u64().ok_or_else(|| bad("sketch.finish", "its reply has no sketch id"))?;
+        out.insert(*layer, d);
+    }
+    Ok(out)
+}
+
+/// The toolpath phase: the job's material to the layout — or the job's own size when that's
+/// bigger — the bits the run's toolpaths cut with as the design's tools (added when the design
+/// does not have them, edited to the form's sizes when it does — the Routing tab's cutting data
+/// is left alone), and the toolpaths written over the drawn sketches, computed all in one wait.
+/// A SolidCraft command that fails ends the whole run (and undoes it), so the counts are checked
+/// against the budget before anything is drawn. Returns the toolpath names made.
+fn toolpath_phase(
+    list: &Value,
+    s: &Spec,
+    plan: &Plan,
+    held: &Value,
+    cuts: &[routing::Cut],
+    drawn: &HashMap<Layer, Drawn>,
+    warnings: &mut Vec<String>,
+) -> Result<Vec<String>, PluginError> {
+    let missing = routing::missing_tools(list, s);
+    let edits = routing::tool_edits(list, s);
+    // The job's material: the layout with its margins, or the job's own size when that's bigger,
+    // never made smaller; its corner at 0, 0 and the material's thickness. The job's type and
+    // units are not given — the design keeps what it holds.
+    run("routing.job_setup", &routing::job_setup(s, plan, held))?;
+    // The bits: the form owns their sizes; what the Routing tab set beside them stays.
+    for t in missing {
+        run("routing.tool.add", &json!({ "name": t.name, "kind": t.kind, "diameter": t.diameter }))?;
+    }
+    for edit in edits {
+        run("routing.tool.edit", &edit)?;
+    }
+    // The toolpaths, in cutting order, each over what its sketch holds: every closed shape, or
+    // for the labels, the line ids the run recorded while drawing.
+    let mut made = Vec::new();
+    for c in cuts {
+        let Some(d) = drawn.get(&c.layer) else { continue };
+        let sources = match c.pick {
+            Pick::Shapes => routing::all_profiles(d.id),
+            Pick::Lines => {
+                if d.curves.is_empty() {
+                    continue;
+                }
+                routing::picked_curves(d.id, &d.curves)
+            }
+        };
+        let mut params = c.params.clone();
+        params["sources"] = sources;
+        run(c.command, &params)?;
+        made.push(c.name.clone());
+    }
+    // Compute them all in place, as the gadget's one-shot toolpaths were: a toolpath that
+    // fails to compute is reported and left stale, not fatal — the frame stands.
+    let regen = run("routing.toolpath.regenerate", &json!({ "wait": true }))?;
+    if regen["running"].as_bool().unwrap_or(false) {
+        warnings.push("a regeneration was already under way: the toolpaths are computed when it finishes".into());
+    }
+    for why in ["failed", "skipped"] {
+        if let Some(entries) = regen[why].as_array() {
+            for e in entries {
+                let name = e["name"].as_str().unwrap_or("a toolpath");
+                let why = e["why"].as_str().unwrap_or("no reason given");
+                warnings.push(format!("the toolpath {name} was not computed ({why})"));
+            }
+        }
+    }
+    Ok(made)
+}
+
+/// Build the 3D model over the drawn sketches, and check the assembled frame's fit. A step
+/// SolidCraft refuses stops the model with a warning: the drawings and toolpaths don't need it.
+fn build_model(s: &Spec, plan: &Plan, bit: f64, warnings: &mut Vec<String>) -> Result<Value, PluginError> {
+    for (cmd, params) in model::steps(s, plan, bit) {
+        match run(&cmd, &params) {
+            Ok(_) => {}
+            Err(PluginError::CommandFailed(f)) => {
+                let what = params["name"].as_str().unwrap_or(&cmd).trim_start_matches(model::FEATURE).trim();
+                warnings.push(format!("the 3D model stopped at {what}: {}", f.reason));
+                return Ok(json!({ "bodies": [] }));
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    let mut out = json!({ "bodies": model::body_names(plan) });
+    if s.assembled {
+        let assembled = model::assembled_names(s, plan);
+        let check = run("inspect.interference", &json!({ "bodies": assembled }))?;
+        let overlaps: Vec<Value> = check["interferences"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|i| {
+                let v = i["volume_mm3"].as_f64().or_else(|| i["volume"].as_f64()).unwrap_or(0.0);
+                json!({ "a": i["a"], "b": i["b"], "volume_mm3": (v * 10.0).round() / 10.0 })
+            })
+            .collect();
+        for o in &overlaps {
+            warnings.push(format!(
+                "assembled, {} and {} overlap ({} mm³): that corner doesn't close as drawn",
+                o["a"].as_str().unwrap_or("?"),
+                o["b"].as_str().unwrap_or("?"),
+                o["volume_mm3"]
+            ));
+        }
+        out["assembled"] = json!(assembled);
+        out["overlaps"] = json!(overlaps);
+    }
+    Ok(out)
+}
+
+/// The field to blame when a run would take more host commands than it may: the add-on that
+/// draws the most.
+fn busiest(s: &Spec) -> &'static str {
+    if s.labels.is_some() {
+        "labels_enable"
+    } else if s.marquee.is_some() {
+        "marquee_count_w"
+    } else if s.back.is_some() {
+        "back_per_side"
+    } else {
+        "divider_count"
+    }
+}
+
+fn build(p: &Value) -> Result<Value, PluginError> {
+    let mut s = Spec::from_form(p)?;
+    // The design's routing job, read once (it never fails: a design with no job lists nothing):
+    // its tools are what the toolpath phase adds to or edits, and the toolpaths this plugin made
+    // last run are removed by name. The tool picks are checked before anything is drawn.
+    let list = run("routing.list", &json!({}))?;
+    let tools = routing::design_tools(&list);
+    let bits = routing::bits(&s, &tools)?;
+    // The corner relief is sized from the bit that cuts the corners.
+    s.bit_r = bits.finish.1 / 2.0;
+    let rough = bits.rough.as_ref().map(|r| r.1);
+    let fixes = if s.toolpaths {
+        s.check_bits(bits.finish.1, rough)?;
+        frame::auto_correct(&mut s, bits.finish.1, rough)
+    } else {
+        frame::Fixes::default()
+    };
+    let plan = frame::plan(&s);
+    let (cuts, notes) = if s.toolpaths { routing::cuts(&s, &plan, &fixes, &bits) } else { (vec![], vec![]) };
+    // This plugin's toolpaths from an earlier run, removed by name before this run's are made:
+    // a re-run makes them all again, and a create refuses a name the job already holds. The
+    // delete leaves the sketch, and the run deletes the last run's drawings with it below —
+    // including a stale toolpath's drawing from an older run, named `LF - … toolpath`.
+    let stale: Vec<String> = list["toolpaths"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|t| t["name"].as_str())
+        .filter(|n| n.starts_with(routing::PREFIX))
+        .map(String::from)
+        .collect();
+    let last = last_run()?;
+    // The job the toolpaths are made in, as `routing.job_setup` holds it now: the layout never
+    // makes it smaller.
+    let held = if s.toolpaths { run("routing.job_setup", &json!({}))? } else { Value::Null };
+    // Everything the run will ask of SolidCraft, counted before it changes anything: removing the
+    // last run's toolpaths and drawings, drawing, the model and its check, the Job Setup, the
+    // tools the run owns and the toolpaths.
+    let needed = CALLS.get()
+        + stale.len()
+        + last.len()
+        + draw_calls(&plan)
+        + if s.model { model::MAX_CALLS + 1 } else { 0 }
+        + if s.toolpaths {
+            let missing = routing::missing_tools(&list, &s).len();
+            let edits = routing::tool_edits(&list, &s).len();
+            1 + missing + edits + cuts.len() + 1
+        } else {
+            0
+        };
+    if needed > CALL_BUDGET {
+        return Err(bad(
+            busiest(&s),
+            format!(
+                "this frame takes {needed} host commands, more than a run can make ({CALL_BUDGET}): turn off some add-ons, or use fewer holes or a smaller label height's worth of text"
+            ),
+        ));
+    }
+    let mut warnings = plan.notes.clone();
+    for name in &stale {
+        run("routing.toolpath.delete", &json!({ "toolpath": name }))?;
+    }
+    for name in &last {
+        run("timeline.delete", &json!({ "feature": name }))?;
+    }
+    let drawn = draw(&plan)?;
+    let model = if s.model { build_model(&s, &plan, bits.finish.1, &mut warnings)? } else { json!({ "bodies": [] }) };
+    let toolpaths = if s.toolpaths { toolpath_phase(&list, &s, &plan, &held, &cuts, &drawn, &mut warnings)? } else { vec![] };
+    let mut out = frame::report(&s, &plan);
+    out["boards"] = json!(plan.boards.len());
+    out["sketches"] = json!(plan.layers.iter().map(|(l, _)| l.sketch()).collect::<Vec<_>>());
+    out["bodies"] = model["bodies"].clone();
+    for k in ["assembled", "overlaps"] {
+        if let Some(v) = model.get(k) {
+            out[k] = v.clone();
+        }
+    }
+    out["toolpaths"] = json!(toolpaths);
+    if s.toolpaths {
+        out["corrections"] = json!({ "applied": fixes.applied, "skipped": fixes.skipped, "check": fixes.kept });
+        out["toolpath_notes"] = json!(notes);
+    }
+    out["warnings"] = json!(warnings);
+    Ok(out)
+}
+
+impl exports::craft::plugin::entry::Guest for Plugin {
+    fn execute(entry: String, params: String) -> Result<String, PluginError> {
+        let p: Value =
+            if params.trim().is_empty() { json!({}) } else { serde_json::from_str(&params).map_err(|e| bad("params", format!("not JSON: {e}")))? };
+        if !p.is_object() {
+            return Err(bad("params", "must be a JSON object"));
+        }
+        match entry.as_str() {
+            ENTRY => build(&p).map(|v| v.to_string()),
+            other => Err(PluginError::Unsupported(format!("unknown entry {other}"))),
+        }
+    }
+}
+
+/// The dialog's patches that need no design: lengths in the units picked, and a starter's sizes.
+fn form_patches(values: &Value) -> serde_json::Map<String, Value> {
+    let filled = frame::with_starter(values);
+    let inches = form::text(&filled, "units").unwrap_or("mm") == "in";
+    let manifest: Value = serde_json::from_str(MANIFEST).unwrap_or_else(|_| json!({}));
+    let mut out = form::length_defaults(&manifest, ENTRY, inches);
+    // A starter fills its fields in and holds them; Custom lets them be edited, from there.
+    let starter = form::text(values, "starter").and_then(frame::starter_values);
+    for field in frame::STARTER_FIELDS {
+        let mut patch = out.remove(field).unwrap_or_else(|| json!({}));
+        match starter.as_ref().and_then(|v| v.iter().find(|(k, _)| *k == field)) {
+            Some((_, v)) => {
+                patch["value"] = v.clone();
+                patch["enabled"] = json!(false);
+            }
+            None => patch["enabled"] = json!(true),
+        }
+        out.insert(field.to_string(), patch);
+    }
+    out
+}
+
+impl exports::craft::plugin::dialog_provider::Guest for Plugin {
+    /// The dialog's lengths in the units picked, a starter's sizes, and the Tool fields: the
+    /// design's routing tools that can cut, and the picked one's data. It only reads the design.
+    fn update_fields(entry: String, values: String) -> Result<String, PluginError> {
+        if entry != ENTRY {
+            return Ok("{}".into());
+        }
+        let values: Value = serde_json::from_str(&values).unwrap_or_else(|_| json!({}));
+        let mut out = form_patches(&values);
+        // The hook runs as a read entry: `routing.list` never fails (a design with no job lists
+        // nothing), and the Tool fields stay as the manifest has them when it cannot be read.
+        if let Ok(list) = run("routing.list", &json!({}))
+            && let Value::Object(tool_fields) = tools::fields(&values, &list)
+        {
+            out.extend(tool_fields);
+        }
+        Ok(Value::Object(out).to_string())
+    }
+}
+
+export!(Plugin);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_starter_fills_its_fields_and_holds_them() {
+        let out = form_patches(&json!({"starter": "11x14-portrait", "units": "mm"}));
+        assert_eq!(out["inner_width"]["value"], "11 in");
+        assert_eq!(out["units"]["value"], "in");
+        assert_eq!(out["inner_width"]["enabled"], false);
+        // Lengths with no starter value follow the starter's units.
+        assert_eq!(out["origin_x"]["default"], "0.3937 in");
+        let custom = form_patches(&json!({"starter": "custom"}));
+        assert!(custom["inner_width"].get("value").is_none());
+        assert_eq!(custom["inner_width"]["enabled"], true);
+        assert_eq!(custom["inner_width"]["default"], "300 mm");
+    }
+
+    #[test]
+    fn the_defaults_fit_the_budget() {
+        let s = Spec::from_form(&json!({})).unwrap();
+        let p = frame::plan(&s);
+        assert!(draw_calls(&p) + model::MAX_CALLS < 60, "{}", draw_calls(&p));
+        // Every add-on at its defaults, with the toolpaths on, still fits a run.
+        let s = Spec::from_form(&json!({
+            "led_enable": true, "led_place": "setback", "led_setback": "30", "cable_enable": true, "mount_enable": true, "mount_type": "keyhole", "back_enable": true, "divider_enable": true,
+            "corner_enable": true, "marquee_enable": true, "labels_enable": true, "slot2_enable": true, "slot2_setback": "20", "create_toolpaths": true,
+        }))
+        .unwrap();
+        let p = frame::plan(&s);
+        assert!(draw_calls(&p) + model::MAX_CALLS + 60 < CALL_BUDGET, "{}", draw_calls(&p));
+    }
+}

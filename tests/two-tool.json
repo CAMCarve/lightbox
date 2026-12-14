@@ -1,0 +1,1 @@
+{"entry":"lightbox","params":{"create_toolpaths":true,"bit_diameter":"2","rough_enable":true,"rough_bit_diameter":"4","rough_profile":true,"slot1_width":"6","slot1_setback":"3","create_model":false},"expect":{"model":{"body_count":0}}}
