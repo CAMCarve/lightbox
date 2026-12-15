@@ -1,7 +1,7 @@
 {
   "id": "lightbox",
   "name": "CAMCarve Lightbox Frame",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "min_host_version": "0.63.0",
   "description": "A lightbox frame's boards laid flat with their corner joints, panel slots and add-ons: sketches, a 3D model with the frame assembled, and toolpaths written into the design's routing job. A port of the Lightbox Frame Creator gadget.",
   "capabilities": [
@@ -53,7 +53,9 @@
         "slots": [
           {
             "kind": "ribbon",
-            "name": "Lightbox Frame"
+            "name": "Routing",
+            "label": "Lightbox Frame",
+            "model_group": false
           },
           {
             "kind": "menu",
