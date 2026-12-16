@@ -5,7 +5,7 @@
 //! Nothing here calls SolidCraft: `fields` takes the design's `routing.list` reply.
 
 use crate::frame::INCH;
-use crate::routing::TOOL_FIELDS;
+use crate::routing::{MILLS, TOOL_FIELDS};
 use serde_json::{Map, Value, json};
 
 /// A tool's speeds and feeds for one material: mm, mm/min.
@@ -143,9 +143,18 @@ fn listing(tools: &[&Tool], u: &Units, room: usize) -> String {
 const MAX_CHOICES: usize = 256;
 const TITLE_MAX: usize = 256;
 
-/// The None choice: the form's own bit.
-fn none_choice() -> Value {
-    json!({ "const": "none", "title": "None: use the bit below" })
+/// The None choice: the form's own bit. The engraving tool has no bit to fall back to — the run
+/// refuses labels without one (owner, 2026-12-16) — so its choice says what picking None means.
+fn none_choice(bit_below: bool) -> Value {
+    let title = if bit_below { "None: use the bit below" } else { "None: the labels need an engraving tool" };
+    json!({ "const": "none", "title": title })
+}
+
+/// The design's 1/8" end mill, if it has one: the frame's bit defaults to it (owner, 2026-12-16:
+/// the default should be whichever of our tools is a 1/8" end mill). The first mill — end mill or
+/// bull nose — within 0.05 mm of 3.175, in the design's order.
+fn eighth_mill<'a>(tools: &[&'a Tool]) -> Option<&'a Tool> {
+    tools.iter().copied().find(|t| MILLS.contains(&t.kind.as_str()) && (t.diameter - 3.175).abs() <= 0.05)
 }
 
 /// A tool's choice: its name as the value, titled "T5 – 60 deg V-bit · Ø 0.5 in, 60°" on one line.
@@ -172,31 +181,51 @@ fn picked<'a>(tools: &'a [Tool], value: &Value, field: &str) -> Option<&'a Tool>
         .or_else(|| tools.iter().find(|t| t.number.is_some_and(|n| format!("T{n}").eq_ignore_ascii_case(key))))
 }
 
-/// The dialog's patches: each Tool field's choices and hint. `values`: the form as filled in.
+/// The dialog's patches: each Tool field's choices and hint, and the frame's bit's default pick —
+/// the design's 1/8" end mill while the field is untouched. The host applies a `value` patch only
+/// to a field the user has not edited (`craft-plugin`'s dialog patching protects edited fields),
+/// so an explicit pick — including None — is never overwritten. `values`: the form as filled in.
 pub fn fields(values: &Value, list: &Value) -> Value {
     let tools = design_tools(list);
     let u = Units { inches: values["units"].as_str().unwrap_or("mm") == "in" };
     let mut out = Map::new();
     for (field, kinds) in TOOL_FIELDS {
+        let engrave = field == "engrave_tool";
         let fit: Vec<&Tool> = tools.iter().filter(|t| kinds.contains(&t.kind.as_str())).collect();
         if fit.is_empty() {
             let can = kinds.iter().map(|k| kind_words(k)).collect::<Vec<_>>().join(", ");
-            out.insert(
-                field.to_string(),
-                json!({ "choices": [none_choice()], "hint": cap(format!("No tool in the design can cut this ({can}): add one in the Routing tab, or set the bit below")) }),
-            );
+            let hint = if engrave {
+                format!("No tool in the design can engrave this ({can}): add one in the Routing tab")
+            } else {
+                format!("No tool in the design can cut this ({can}): add one in the Routing tab, or set the bit below")
+            };
+            out.insert(field.to_string(), json!({ "choices": [none_choice(!engrave)], "hint": cap(hint) }));
         } else {
             // None first, then by the design's order, each titled with its name and size.
-            let mut choices = vec![none_choice()];
+            let mut choices = vec![none_choice(!engrave)];
             choices.extend(fit.iter().take(MAX_CHOICES - 1).map(|t| tool_choice(t, &u)));
             let hint = match picked(&tools, values, field) {
                 Some(t) => describe(t, &u),
                 None => {
-                    let head = "None: the bit below. Or pick one of ";
+                    let head =
+                        if engrave { "None: the labels need an engraving tool. Or pick one of " } else { "None: the bit below. Or pick one of " };
                     format!("{head}{}", listing(&fit, &u, HINT_MAX - head.len()))
                 }
             };
-            out.insert(field.to_string(), json!({ "choices": choices, "hint": cap(hint) }));
+            let mut patch = json!({ "choices": choices, "hint": cap(hint) });
+            // The frame's bit defaults to the design's 1/8" end mill while the field is unset or
+            // at None; the engraving tool is never defaulted — the owner wants it picked.
+            let unset = match values.get(field).and_then(Value::as_str) {
+                None | Some("") => true,
+                Some(v) => v.eq_ignore_ascii_case("none"),
+            };
+            if field == "finish_tool"
+                && unset
+                && let Some(t) = eighth_mill(&fit)
+            {
+                patch["value"] = json!(t.name);
+            }
+            out.insert(field.to_string(), patch);
         }
     }
     Value::Object(out)
@@ -286,6 +315,61 @@ mod tests {
         let out = fields(&json!({}), &json!({"tools": []}));
         assert_eq!(out["finish_tool"]["choices"], json!([{"const": "none", "title": "None: use the bit below"}]));
         assert!(out["finish_tool"]["hint"].as_str().unwrap().contains("add one in the Routing tab"));
+        assert_eq!(out["engrave_tool"]["choices"], json!([{"const": "none", "title": "None: the labels need an engraving tool"}]));
+        assert!(out["engrave_tool"]["hint"].as_str().unwrap().contains("add one in the Routing tab"));
+        assert!(out["finish_tool"].get("value").is_none() && out["engrave_tool"].get("value").is_none(), "nothing to default to");
+    }
+
+    #[test]
+    fn the_frame_bit_defaults_to_the_eighth_inch_end_mill() {
+        // Untouched, or explicitly at None: the hook patches the design's 1/8" end mill in —
+        // the owner's default (issue CAMCarve/lightbox#3). The host applies the patch only
+        // while the user has not edited the field.
+        for values in [json!({}), json!({"finish_tool": "none"}), json!({"finish_tool": ""})] {
+            let out = fields(&values, &design());
+            assert_eq!(out["finish_tool"]["value"], "1/8 in end mill", "{values}");
+        }
+        // A pick — even None after a real tool — is the user's: never overwritten.
+        for values in [json!({"finish_tool": "1/4 in end mill"}), json!({"finish_tool": "T4"})] {
+            let out = fields(&values, &design());
+            assert!(out["finish_tool"].get("value").is_none(), "{values}");
+        }
+        // The engraving tool is never defaulted: the owner wants it picked.
+        let out = fields(&json!({}), &design());
+        assert!(out["engrave_tool"].get("value").is_none());
+        // No 1/8" mill in the design: nothing to default to.
+        let out = fields(
+            &json!({}),
+            &json!({"tools": [
+                {"id": "a", "name": "1/4 in end mill", "kind": "end_mill", "diameter": 6.35, "angle_deg": 90.0, "numbers": []},
+                {"id": "b", "name": "60 deg V-bit", "kind": "v_bit", "diameter": 12.7, "angle_deg": 60.0, "numbers": []},
+            ]}),
+        );
+        assert!(out["finish_tool"].get("value").is_none());
+    }
+
+    #[test]
+    fn the_engrave_field_offers_only_engraving_tools() {
+        let out = fields(&json!({}), &design());
+        let sent = out["engrave_tool"]["choices"].as_array().unwrap();
+        assert_eq!(sent[0], json!({"const": "none", "title": "None: the labels need an engraving tool"}), "the None choice says a pick is required");
+        let consts: Vec<&str> = sent.iter().skip(1).map(|c| c["const"].as_str().unwrap()).collect();
+        assert_eq!(consts, ["60 deg V-bit"], "end mills are not offered for the labels");
+        let hint = out["engrave_tool"]["hint"].as_str().unwrap();
+        assert!(hint.starts_with("None: the labels need an engraving tool"), "{hint}");
+        // A tapered ball nose is an engraving tool too; the frame's fields ignore it.
+        let out = fields(
+            &json!({}),
+            &json!({"tools": [
+                {"id": "a", "name": "1/8 in end mill", "kind": "end_mill", "diameter": 3.175, "angle_deg": 90.0, "numbers": []},
+                {"id": "b", "name": "1 mm tapered ball", "kind": "tapered_ball_nose", "diameter": 1.0, "angle_deg": 90.0, "numbers": []},
+            ]}),
+        );
+        let sent = out["engrave_tool"]["choices"].as_array().unwrap();
+        assert_eq!(sent[1]["const"], "1 mm tapered ball");
+        let sent = out["finish_tool"]["choices"].as_array().unwrap();
+        assert_eq!(sent.len(), 2, "None plus the end mill: the tapered ball nose is no mill");
+        assert_eq!(sent[1]["const"], "1/8 in end mill");
     }
 
     #[test]

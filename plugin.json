@@ -70,6 +70,22 @@
           "x-solidcraft-sections": "collapsible",
           "x-solidcraft-preview": false,
           "properties": {
+            "finish_tool": {
+              "title": "End mill",
+              "description": "The end mill that cuts every pocket and the profile, from the design's routing tools (the ones the Routing tab holds): only the tools that can cut it are offered, and the line under the field shows the picked tool's size, speeds and feeds the design holds for it. Defaults to the design's 1/8\" end mill. None: the diameter set below",
+              "$ref": "#/$defs/tool",
+              "x-solidcraft-section": "Cutting Tool"
+            },
+            "engrave_tool": {
+              "title": "Engraving tool",
+              "description": "The tool the part labels are engraved with, from the design's routing tools: V-bits, ball noses and tapered ball noses are offered, and the line under the field shows the picked tool's size, speeds and feeds the design holds for it. Required with the labels on: the labels' toolpath must name an engraving tool",
+              "$ref": "#/$defs/tool",
+              "x-solidcraft-section": "Cutting Tool",
+              "x-solidcraft-visible-when": {
+                "field": "labels_enable",
+                "eq": true
+              }
+            },
             "units": {
               "title": "Units",
               "description": "Units for the sizes below: a plain number is in these; a written unit (19 mm, 3/4 in) always wins",
@@ -1366,15 +1382,6 @@
               "x-solidcraft-section": "Toolpaths",
               "type": "boolean",
               "default": false
-            },
-            "finish_tool": {
-              "title": "End mill",
-              "description": "The end mill that cuts every pocket and the profile from the design's routing tools (the ones the Routing tab holds): only the tools that can cut it are offered, and the line under the field shows the picked tool's size, speeds and feeds the design holds for it. None: the diameter set below",
-              "$ref": "#/$defs/tool",
-              "x-solidcraft-visible-when": {
-                "field": "create_toolpaths",
-                "eq": true
-              }
             },
             "bit_diameter": {
               "title": "End mill diameter",

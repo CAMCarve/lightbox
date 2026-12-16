@@ -1,0 +1,13 @@
+{
+  "entry": "lightbox",
+  "description": "The labels on with toolpaths but no engraving tool picked: the run refuses — the labels' toolpath must name an engraving tool (CAMCarve/lightbox#3)",
+  "design": "design-with-tools.sc",
+  "params": {
+    "labels_enable": true,
+    "create_toolpaths": true
+  },
+  "expect": {
+    "error": "invalid_input",
+    "message": "engraving tool"
+  }
+}
