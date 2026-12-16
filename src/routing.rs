@@ -50,8 +50,12 @@ const TAB_SPACING: f64 = 150.0;
 /// The tool kinds the frame's pockets and profile cut with: the gadget's end mills.
 pub const MILLS: &[&str] = &["end_mill", "bull_nose"];
 
+/// The tool kinds that can engrave the part labels: cutters that leave a readable line. The
+/// labels are never cut with the frame's bit (owner, 2026-12-16).
+pub const ENGRAVE: &[&str] = &["v_bit", "ball_nose", "tapered_ball_nose"];
+
 /// Each Tool field of the dialog, with the tool kinds its operation takes.
-pub const TOOL_FIELDS: [(&str, &[&str]); 2] = [("finish_tool", MILLS), ("rough_tool", MILLS)];
+pub const TOOL_FIELDS: [(&str, &[&str]); 3] = [("finish_tool", MILLS), ("rough_tool", MILLS), ("engrave_tool", ENGRAVE)];
 
 /// One of the design's tools, as the run sees it: what a Tool field picks, and what the toolpaths
 /// name.
@@ -94,7 +98,13 @@ pub fn design_tools(list: &Value) -> Vec<DesignTool> {
 
 /// Tool field `field`'s tool, `key` — a design tool's name, its id, or its number on a machine —
 /// checked against the kinds its toolpath takes. None: the form's bit.
-fn picked<'a>(tools: &'a [DesignTool], key: &Option<String>, field: &str) -> Result<Option<&'a DesignTool>, PluginError> {
+fn picked_kinds<'a>(
+    tools: &'a [DesignTool],
+    key: &Option<String>,
+    field: &str,
+    kinds: &[&str],
+    need: &str,
+) -> Result<Option<&'a DesignTool>, PluginError> {
     let Some(key) = key else { return Ok(None) };
     // By name first, then id, then its number on a machine: a name is what the dialog offers,
     // the rest are what a hand-written form may hold.
@@ -104,22 +114,31 @@ fn picked<'a>(tools: &'a [DesignTool], key: &Option<String>, field: &str) -> Res
         .or_else(|| tools.iter().find(|t| t.id == key.as_str()))
         .or_else(|| tools.iter().find(|t| t.numbers.iter().any(|n| format!("T{n}") == key.as_str())))
         .ok_or_else(|| {
-            let have: Vec<String> = tools.iter().filter(|t| MILLS.contains(&t.kind.as_str())).map(|t| t.name.clone()).collect();
+            let have: Vec<String> = tools.iter().filter(|t| kinds.contains(&t.kind.as_str())).map(|t| t.name.clone()).collect();
             let have = if have.is_empty() { "none of the design's tools can".to_string() } else { format!("these can: {}", have.join(", ")) };
             bad(field, format!("there's no tool {key} in the design; {have}"))
         })?;
-    if !MILLS.contains(&t.kind.as_str()) {
-        return Err(bad(field, format!("{} is a {}: the frame's pockets and profile need an end mill", t.name, t.kind.replace('_', " "))));
+    if !kinds.contains(&t.kind.as_str()) {
+        return Err(bad(field, format!("{} is a {}: {need}", t.name, t.kind.replace('_', " "))));
     }
     Ok(Some(t))
 }
 
+/// The tool `key` picks for the frame's pockets and profile: an end mill.
+fn picked<'a>(tools: &'a [DesignTool], key: &Option<String>, field: &str) -> Result<Option<&'a DesignTool>, PluginError> {
+    picked_kinds(tools, key, field, MILLS, "the frame's pockets and profile need an end mill")
+}
+
 /// The bits the run cuts with, mm: the finishing one and, with two-tool pocketing, the roughing
-/// one; each a design tool's name and diameter, or the form's bit.
+/// one — each a design tool's name and diameter, or the form's bit — and the engraving tool the
+/// part labels are engraved with, a design tool's name. The labels always have one: a run with
+/// labels refuses without one (owner, 2026-12-16: the engrave option's toolpath must name an
+/// engraving tool, never the frame's bit).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Bits {
     pub finish: (Option<String>, f64),
     pub rough: Option<(Option<String>, f64)>,
+    pub engrave: Option<String>,
 }
 
 pub fn bits(s: &Spec, tools: &[DesignTool]) -> Result<Bits, PluginError> {
@@ -132,7 +151,22 @@ pub fn bits(s: &Spec, tools: &[DesignTool]) -> Result<Bits, PluginError> {
     } else {
         None
     };
-    Ok(Bits { finish, rough })
+    let engrave = if s.labels.is_some() {
+        let e = picked_kinds(tools, &c.engrave_tool, "engrave_tool", ENGRAVE, "the part labels need a V-bit or ball nose")?;
+        match e {
+            Some(t) => Some(t.name.clone()),
+            // Without toolpaths there is no engraving toolpath to name one for; with them, the
+            // run refuses (owner, 2026-12-16). `Spec::check` refuses the same case first; this
+            // keeps `bits` honest on its own.
+            None if s.toolpaths => {
+                return Err(bad("engrave_tool", "Part labels: pick an engraving tool for the labels — a V-bit or ball nose from the Tool Database"));
+            }
+            None => None,
+        }
+    } else {
+        None
+    };
+    Ok(Bits { finish, rough, engrave })
 }
 
 /// A tool the run owns, for a Tool field set to None: its name, kind and the form's diameter.
@@ -144,13 +178,17 @@ pub struct OwnedTool {
     pub diameter: f64,
 }
 
-/// The tools the run owns: the finishing bit, and the roughing one with two-tool pocketing, each
-/// at the form's diameter.
-pub fn owned_tools(s: &Spec) -> Vec<OwnedTool> {
-    let c = &s.cutting;
-    let mut out = vec![OwnedTool { name: FINISH_TOOL, kind: "end_mill", diameter: c.bit }];
-    if c.rough {
-        out.push(OwnedTool { name: ROUGH_TOOL, kind: "end_mill", diameter: c.rough_bit });
+/// The tools the run owns that a Tool field set to None needs: the finishing bit, and the
+/// roughing one with two-tool pocketing, each at the resolved bit's diameter. A field that
+/// picked a design tool is the design's tool: the run neither adds nor edits its own then
+/// (owner, 2026-12-16: the plugin was designating tools that are not in the Tool Database).
+pub fn owned_tools(bits: &Bits) -> Vec<OwnedTool> {
+    let mut out = Vec::new();
+    if bits.finish.0.is_none() {
+        out.push(OwnedTool { name: FINISH_TOOL, kind: "end_mill", diameter: bits.finish.1 });
+    }
+    if let Some((None, d)) = &bits.rough {
+        out.push(OwnedTool { name: ROUGH_TOOL, kind: "end_mill", diameter: *d });
     }
     out
 }
@@ -161,14 +199,14 @@ fn held<'a>(list: &'a Value, name: &str) -> Option<&'a Value> {
 }
 
 /// The tools the run owns that the design does not have yet: added as they stand.
-pub fn missing_tools(list: &Value, s: &Spec) -> Vec<OwnedTool> {
-    owned_tools(s).into_iter().filter(|t| held(list, t.name).is_none()).collect()
+pub fn missing_tools(list: &Value, bits: &Bits) -> Vec<OwnedTool> {
+    owned_tools(bits).into_iter().filter(|t| held(list, t.name).is_none()).collect()
 }
 
 /// The tools the design has but the form's bits disagree with: edited to them — the diameter —
 /// while the cutting data beside them is left as the Routing tab set it.
-pub fn tool_edits(list: &Value, s: &Spec) -> Vec<Value> {
-    owned_tools(s)
+pub fn tool_edits(list: &Value, bits: &Bits) -> Vec<Value> {
+    owned_tools(bits)
         .into_iter()
         .filter_map(|t| {
             let h = held(list, t.name)?;
@@ -309,8 +347,13 @@ pub fn cuts(s: &Spec, plan: &Plan, fixes: &Fixes, bits: &Bits) -> (Vec<Cut>, Vec
     }
     if let Some((_, depth)) = s.labels {
         let name = depth_name(&format!("{PREFIX}Part Labels Engrave"), depth, s.inches);
-        let params = json!({ "name": name.clone(), "tool": finish_tool, "depth": depth, "fill": "none" });
-        v.push(Cut { command: "routing.toolpath.quick_engrave", name, params, layer: Layer::Labels, pick: Pick::Lines });
+        // The engraving tool the form picked — a design tool, never the frame's bit. `bits`
+        // refuses labels without one when toolpaths are on, and `cuts` only runs then, so this
+        // is always Some; the `if` keeps the no-`expect` rule (lib.rs) instead.
+        if let Some(tool) = &bits.engrave {
+            let params = json!({ "name": name.clone(), "tool": tool, "depth": depth, "fill": "none" });
+            v.push(Cut { command: "routing.toolpath.quick_engrave", name, params, layer: Layer::Labels, pick: Pick::Lines });
+        }
     }
     // The boards cut free, last: roughed first when asked, leaving the profile's own allowance.
     let profile_allow = s.cutting.profile_allowance.unwrap_or(a);
@@ -335,9 +378,23 @@ mod tests {
     use crate::frame::{auto_correct, plan};
     use serde_json::{Value, json};
 
+    /// The design's tools the picks resolve against: a 1/8" end mill (T2) and a V-bit (T5), the
+    /// set the dialog's default pick and the labels' engraving tool come from.
+    fn design_tools() -> Vec<DesignTool> {
+        let t = |name: &str, kind: &str, diameter, numbers: &[u32]| DesignTool {
+            id: format!("id-{name}"),
+            name: name.into(),
+            kind: kind.into(),
+            diameter,
+            angle_deg: 90.0,
+            numbers: numbers.into(),
+        };
+        vec![t("1/8 in end mill", "end_mill", 3.175, &[2]), t("60 deg V-bit", "v_bit", 12.7, &[5])]
+    }
+
     fn run(p: Value) -> (Vec<Cut>, Vec<String>) {
         let mut s = Spec::from_form(&p).unwrap();
-        let b = bits(&s, &[]).unwrap();
+        let b = bits(&s, &design_tools()).unwrap();
         let f = auto_correct(&mut s, b.finish.1, b.rough.as_ref().map(|r| r.1));
         let pl = plan(&s);
         cuts(&s, &pl, &f, &b)
@@ -426,7 +483,7 @@ mod tests {
     fn add_ons_each_get_a_toolpath() {
         let n = names(json!({
             "bit_diameter": "2", "led_enable": true, "led_place": "setback", "cable_enable": true, "mount_enable": true, "mount_type": "keyhole", "back_enable": true,
-            "back_fastener": "magnets", "divider_enable": true, "marquee_enable": true, "labels_enable": true,
+            "back_fastener": "magnets", "divider_enable": true, "marquee_enable": true, "labels_enable": true, "engrave_tool": "T5",
         }));
         let short: Vec<String> = n.iter().map(|n| n.split(" (").next().unwrap().to_string()).collect();
         assert_eq!(
@@ -450,11 +507,16 @@ mod tests {
 
     #[test]
     fn every_cut_names_a_tool_and_picks_its_sketch() {
-        for c in run(json!({"labels_enable": true, "bit_diameter": "2"})).0 {
+        let cuts = run(json!({"labels_enable": true, "bit_diameter": "2", "engrave_tool": "T5"})).0;
+        for c in &cuts {
             let tool = c.params["tool"].as_str().unwrap();
-            assert!(tool == "LF_FinishBit" || tool == "LF_RoughBit", "{tool}");
+            // The pockets and the profile cut with the form's bit; the labels with the engraving
+            // tool the form picked (owner, 2026-12-16) — never the frame's bit.
+            assert!(tool == "LF_FinishBit" || tool == "60 deg V-bit", "{tool}");
             assert!(matches!(c.pick, Pick::Shapes | Pick::Lines));
         }
+        let engrave = cuts.iter().find(|c| c.command == "routing.toolpath.quick_engrave").unwrap();
+        assert_eq!(engrave.params["tool"], "60 deg V-bit", "the labels are engraved with the picked engraving tool");
     }
 
     #[test]
@@ -479,6 +541,57 @@ mod tests {
         assert_eq!(bits(&s, &tools).unwrap().finish.0.as_deref(), Some("1/8 in end mill"));
         let s = Spec::from_form(&json!({"finish_tool": "T5"})).unwrap();
         assert!(matches!(bits(&s, &tools), Err(PluginError::InvalidInput(f)) if f.field == "finish_tool"));
+    }
+
+    #[test]
+    fn a_picked_tool_leaves_the_tool_database_alone() {
+        // The owner (2026-12-16, CAMCarve/lightbox#3): a Tool field that picked a design tool is
+        // that tool — the run neither adds nor edits its own LF_* bits then. It used to list
+        // LF_FinishBit/LF_RoughBit in the Tool Database no matter what the form picked.
+        let tools = design_tools();
+        let empty = json!({"tools": []});
+        let s = Spec::from_form(&json!({"finish_tool": "T2", "rough_enable": true, "rough_tool": "T2"})).unwrap();
+        let b = bits(&s, &tools).unwrap();
+        assert!(owned_tools(&b).is_empty(), "both fields picked design tools");
+        assert!(missing_tools(&empty, &b).is_empty());
+        assert!(tool_edits(&empty, &b).is_empty(), "a picked tool keeps the sizes the design holds");
+
+        // Nothing picked: the run's own bits, at the form's diameters, as before.
+        let s = Spec::from_form(&json!({"bit_diameter": "3", "rough_enable": true, "rough_bit_diameter": "6"})).unwrap();
+        let b = bits(&s, &tools).unwrap();
+        assert_eq!(owned_tools(&b).iter().map(|t| t.name).collect::<Vec<_>>(), ["LF_FinishBit", "LF_RoughBit"]);
+        assert_eq!(missing_tools(&empty, &b).len(), 2, "the design does not hold them yet");
+        // The design holds them at the form's sizes: nothing to edit.
+        let held = json!({"tools": [
+            {"name": "LF_FinishBit", "kind": "end_mill", "diameter": 3.0},
+            {"name": "LF_RoughBit", "kind": "end_mill", "diameter": 6.0},
+        ]});
+        assert!(tool_edits(&held, &b).is_empty());
+        // … or at other sizes: edited to the form's, the cutting data beside them left alone.
+        let held = json!({"tools": [{"name": "LF_FinishBit", "kind": "end_mill", "diameter": 4.0}]});
+        let edits = tool_edits(&held, &b);
+        assert_eq!(edits.len(), 1);
+        assert_eq!(edits[0], json!({"tool": "LF_FinishBit", "kind": "end_mill", "diameter": 3.0}));
+    }
+
+    #[test]
+    fn labels_with_toolpaths_refuse_without_an_engraving_tool() {
+        // The owner (2026-12-16): the engrave option's toolpath must name an engraving tool —
+        // never the frame's bit. The form refuses first; `bits` refuses the same case on its own.
+        let err = Spec::from_form(&json!({"labels_enable": true, "create_toolpaths": true})).unwrap_err();
+        assert!(matches!(err, PluginError::InvalidInput(ref f) if f.field == "engrave_tool"), "{err}");
+        // Labels without toolpaths: no engraving toolpath is made, so no tool is needed.
+        let s = Spec::from_form(&json!({"labels_enable": true})).unwrap();
+        assert!(s.labels.is_some());
+        assert!(bits(&s, &[]).unwrap().engrave.is_none());
+        // With toolpaths: the picked engraving tool resolves, by number or name; a mill is refused.
+        let tools = design_tools();
+        let s = Spec::from_form(&json!({"labels_enable": true, "create_toolpaths": true, "engrave_tool": "T5"})).unwrap();
+        assert_eq!(bits(&s, &tools).unwrap().engrave.as_deref(), Some("60 deg V-bit"));
+        let s = Spec::from_form(&json!({"labels_enable": true, "create_toolpaths": true, "engrave_tool": "60 deg V-bit"})).unwrap();
+        assert_eq!(bits(&s, &tools).unwrap().engrave.as_deref(), Some("60 deg V-bit"));
+        let s = Spec::from_form(&json!({"labels_enable": true, "create_toolpaths": true, "engrave_tool": "T2"})).unwrap();
+        assert!(matches!(bits(&s, &tools), Err(PluginError::InvalidInput(f)) if f.field == "engrave_tool"), "an end mill cannot engrave the labels");
     }
 
     #[test]

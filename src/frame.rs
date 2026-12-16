@@ -211,6 +211,10 @@ pub struct Cutting {
     pub rough: bool,
     pub rough_tool: Option<String>,
     pub rough_bit: f64,
+    /// The engraving tool the part labels are engraved with: a design tool's name. Required with
+    /// the labels and toolpaths on (owner, 2026-12-16): the labels are never cut with the
+    /// frame's bit.
+    pub engrave_tool: Option<String>,
     pub allowance: f64,
     pub rough_profile: bool,
     /// None: the pocket allowance.
@@ -576,6 +580,7 @@ impl Spec {
                 rough,
                 rough_tool: tool_key(p, "rough_tool"),
                 rough_bit: len("rough_bit_diameter", 6.0)?,
+                engrave_tool: tool_key(p, "engrave_tool"),
                 allowance: len("finish_allowance", 0.3)?,
                 rough_profile: rough && flag(p, "rough_profile", false)?,
                 profile_allowance,
@@ -962,6 +967,12 @@ impl Spec {
             }
             if d <= 0.0 || d >= s.t {
                 return Err(bad("label_depth", "Part labels: the engraving depth must be more than 0 and less than the material thickness"));
+            }
+            // The owner (2026-12-16): with the engrave option, the user must then pick an
+            // engraving tool for that toolpath — the labels are never cut with the frame's bit.
+            // Without toolpaths there is no engraving toolpath to name one for.
+            if s.toolpaths && s.cutting.engrave_tool.is_none() {
+                return Err(bad("engrave_tool", "Part labels: pick an engraving tool for the labels — a V-bit or ball nose from the Tool Database"));
             }
         }
         if let Some((w, l)) = s.sheet

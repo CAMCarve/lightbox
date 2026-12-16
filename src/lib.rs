@@ -113,22 +113,26 @@ fn draw(plan: &Plan) -> Result<HashMap<Layer, Drawn>, PluginError> {
 }
 
 /// The toolpath phase: the job's material to the layout — or the job's own size when that's
-/// bigger — the bits the run's toolpaths cut with as the design's tools (added when the design
-/// does not have them, edited to the form's sizes when it does — the Routing tab's cutting data
+/// bigger — the bits the run's toolpaths cut with (a Tool field that picked a design tool is that
+/// tool as it is; only the form's own bits, for fields set to None, are added when the design
+/// does not have them and edited to the form's sizes when it does — the Routing tab's cutting data
 /// is left alone), and the toolpaths written over the drawn sketches, computed all in one wait.
 /// A SolidCraft command that fails ends the whole run (and undoes it), so the counts are checked
 /// against the budget before anything is drawn. Returns the toolpath names made.
 fn toolpath_phase(
-    list: &Value,
     s: &Spec,
     plan: &Plan,
     held: &Value,
+    owned: &(Vec<routing::OwnedTool>, Vec<Value>),
     cuts: &[routing::Cut],
     drawn: &HashMap<Layer, Drawn>,
     warnings: &mut Vec<String>,
 ) -> Result<Vec<String>, PluginError> {
-    let missing = routing::missing_tools(list, s);
-    let edits = routing::tool_edits(list, s);
+    // The tools the run owns: the form's own bits, for Tool fields set to None — added when the
+    // design does not have them, edited to the form's sizes when it does (the owner, 2026-12-16:
+    // the run was designating LF_* tools that are not in the Tool Database even when a tool was
+    // picked). A field that picked a design tool is that tool, as it is: nothing to add or edit.
+    let (missing, edits) = owned;
     // The job's material: the layout with its margins, or the job's own size when that's bigger,
     // never made smaller; its corner at 0, 0 and the material's thickness. The job's type and
     // units are not given — the design keeps what it holds.
@@ -138,7 +142,7 @@ fn toolpath_phase(
         run("routing.tool.add", &json!({ "name": t.name, "kind": t.kind, "diameter": t.diameter }))?;
     }
     for edit in edits {
-        run("routing.tool.edit", &edit)?;
+        run("routing.tool.edit", edit)?;
     }
     // The toolpaths, in cutting order, each over what its sketch holds: every closed shape, or
     // for the labels, the line ids the run recorded while drawing.
@@ -272,6 +276,8 @@ fn build(p: &Value) -> Result<Value, PluginError> {
     // The job the toolpaths are made in, as `routing.job_setup` holds it now: the layout never
     // makes it smaller.
     let held = if s.toolpaths { run("routing.job_setup", &json!({}))? } else { Value::Null };
+    // The tools the toolpath phase adds to or edits in the design (see [`toolpath_phase`]).
+    let owned = if s.toolpaths { (routing::missing_tools(&list, &bits), routing::tool_edits(&list, &bits)) } else { (vec![], vec![]) };
     // Everything the run will ask of SolidCraft, counted before it changes anything: removing the
     // last run's toolpaths and drawings, drawing, the model and its check, the Job Setup, the
     // tools the run owns and the toolpaths.
@@ -280,13 +286,7 @@ fn build(p: &Value) -> Result<Value, PluginError> {
         + last.len()
         + draw_calls(&plan)
         + if s.model { model::MAX_CALLS + 1 } else { 0 }
-        + if s.toolpaths {
-            let missing = routing::missing_tools(&list, &s).len();
-            let edits = routing::tool_edits(&list, &s).len();
-            1 + missing + edits + cuts.len() + 1
-        } else {
-            0
-        };
+        + if s.toolpaths { 1 + owned.0.len() + owned.1.len() + cuts.len() + 1 } else { 0 };
     if needed > CALL_BUDGET {
         return Err(bad(
             busiest(&s),
@@ -304,7 +304,7 @@ fn build(p: &Value) -> Result<Value, PluginError> {
     }
     let drawn = draw(&plan)?;
     let model = if s.model { build_model(&s, &plan, bits.finish.1, &notches, &mut warnings)? } else { json!({ "bodies": [] }) };
-    let toolpaths = if s.toolpaths { toolpath_phase(&list, &s, &plan, &held, &cuts, &drawn, &mut warnings)? } else { vec![] };
+    let toolpaths = if s.toolpaths { toolpath_phase(&s, &plan, &held, &owned, &cuts, &drawn, &mut warnings)? } else { vec![] };
     let mut out = frame::report(&s, &plan, &notches);
     out["boards"] = json!(plan.boards.len());
     out["sketches"] = json!(plan.layers.iter().map(|(l, _)| l.sketch()).collect::<Vec<_>>());
@@ -407,7 +407,7 @@ mod tests {
         // Every add-on at its defaults, with the toolpaths on, still fits a run.
         let s = Spec::from_form(&json!({
             "led_enable": true, "led_place": "setback", "led_setback": "30", "cable_enable": true, "mount_enable": true, "mount_type": "keyhole", "back_enable": true, "divider_enable": true,
-            "corner_enable": true, "marquee_enable": true, "labels_enable": true, "slot2_enable": true, "slot2_setback": "20", "create_toolpaths": true,
+            "corner_enable": true, "marquee_enable": true, "labels_enable": true, "engrave_tool": "T5", "slot2_enable": true, "slot2_setback": "20", "create_toolpaths": true,
         }))
         .unwrap();
         let p = frame::plan(&s);
