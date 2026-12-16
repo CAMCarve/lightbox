@@ -137,11 +137,7 @@ pub fn panel_notches(s: &Spec) -> Vec<Vec<Notch>> {
                 }
             }
         }
-        let pockets: Vec<(f64, f64, f64, f64, f64)> = lp
-            .iter()
-            .chain(rp.iter())
-            .map(|p| (p.x, p.x + p.w, p.y, p.y + p.h, p.cut.depth(s)))
-            .collect();
+        let pockets: Vec<(f64, f64, f64, f64, f64)> = lp.iter().chain(rp.iter()).map(|p| (p.x, p.x + p.w, p.y, p.y + p.h, p.cut.depth(s))).collect();
         let boxes = clear_pockets(&boxes, &pockets);
         for (k, sl) in s.slots.iter().enumerate().filter(|(_, sl)| sl.on) {
             let reach = sl.d - CLEAR;
@@ -299,8 +295,8 @@ fn panel_outline(px: f64, py: f64, pw: f64, ph: f64, notches: &[Notch]) -> Vec<[
     // A corner is bitten away when a bite on either of its edges reaches it, and the walk then
     // turns through the bite instead of the corner. A bite reaches an edge's start when its
     // first one starts at it, and its end when its last one ends past it.
-    let starts = |e: &[(f64, f64, f64)]| e.first().map_or(false, |b| b.0 <= EPS);
-    let ends = |e: &[(f64, f64, f64)], span: f64| e.last().map_or(false, |b| b.1 >= span - EPS);
+    let starts = |e: &[(f64, f64, f64)]| e.first().is_some_and(|b| b.0 <= EPS);
+    let ends = |e: &[(f64, f64, f64)], span: f64| e.last().is_some_and(|b| b.1 >= span - EPS);
     let br = ends(bottom, pw) || starts(right);
     let tr = ends(right, ph) || ends(top, pw);
     let tl = ends(left, ph) || starts(top);
@@ -588,15 +584,7 @@ mod tests {
         let ns = panel_notches(&spec(json!({"joint_type": "butt"})));
         let mut got: Vec<(u8, f64, f64, f64, f64)> = ns[0].iter().map(|n| (n.edge, n.x0, n.y0, n.x1, n.y1)).collect();
         got.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
-        assert_eq!(
-            got,
-            [
-                (0, 7.5, 0.0, 10.5, 7.5),
-                (0, 304.5, 0.0, 307.5, 7.5),
-                (2, 7.5, 207.5, 10.5, 215.0),
-                (2, 304.5, 207.5, 307.5, 215.0),
-            ]
-        );
+        assert_eq!(got, [(0, 7.5, 0.0, 10.5, 7.5), (0, 304.5, 0.0, 307.5, 7.5), (2, 7.5, 207.5, 10.5, 215.0), (2, 304.5, 207.5, 307.5, 215.0),]);
         assert_eq!(ns[0].len(), 4, "the panel bitten at all four ends");
         assert!(ns[1..].iter().all(|v| v.is_empty()), "a slot that is off has no panel: {ns:?}");
     }
@@ -608,15 +596,7 @@ mod tests {
         let ns = panel_notches(&spec(json!({"joint_type": "dado_blind"})));
         let mut got: Vec<(u8, f64, f64, f64, f64)> = ns[0].iter().map(|n| (n.edge, n.x0, n.y0, n.x1, n.y1)).collect();
         got.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
-        assert_eq!(
-            got,
-            [
-                (0, 0.0, 0.0, 1.5, 7.5),
-                (0, 313.5, 0.0, 315.0, 7.5),
-                (2, 0.0, 207.5, 1.5, 215.0),
-                (2, 313.5, 207.5, 315.0, 215.0),
-            ]
-        );
+        assert_eq!(got, [(0, 0.0, 0.0, 1.5, 7.5), (0, 313.5, 0.0, 315.0, 7.5), (2, 0.0, 207.5, 1.5, 215.0), (2, 313.5, 207.5, 315.0, 215.0),]);
     }
 
     #[test]

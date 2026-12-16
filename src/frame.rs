@@ -1812,15 +1812,7 @@ fn notch_note(s: &Spec, notches: &[Notch]) -> String {
         bites.sort_by(|a, b| a.0.total_cmp(&b.0));
         let corner = if edge == 0 || edge == 2 { "left" } else { "bottom" };
         for (p0, p1, depth) in bites {
-            out.push(format!(
-                "{} edge: {} × {} bite, {} to {} from the {} corner",
-                names[edge as usize],
-                u(p1 - p0),
-                u(depth),
-                u(p0),
-                u(p1),
-                corner
-            ));
+            out.push(format!("{} edge: {} × {} bite, {} to {} from the {} corner", names[edge as usize], u(p1 - p0), u(depth), u(p0), u(p1), corner));
         }
     }
     out.join("; ")
