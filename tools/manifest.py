@@ -224,7 +224,7 @@ f("profile_finish_allowance", S, "Profile finishing allowance",
   **when_all(("create_toolpaths", True), ("rough_enable", True), ("rough_profile", True)))
 
 man = {
-    "id": "lightbox", "name": "CAMCarve Lightbox Frame", "version": "0.2.1", "min_host_version": "0.63.0",
+    "id": "lightbox", "name": "CAMCarve Lightbox Frame", "version": "0.3.0", "min_host_version": "0.63.0",
     "description": "A lightbox frame's boards laid flat with their corner joints, panel slots and add-ons: sketches, a 3D model with the frame assembled, and toolpaths written into the design's routing job. A port of the Lightbox Frame Creator gadget.",
     "capabilities": ["commands@0.2", "dialog@0.1"],
     "$defs": {"tool": {"type": "string", "default": "none", "x-solidcraft-choices": "hook"}},
