@@ -1,1 +1,1 @@
-{"entry":"lightbox","params":{"joint_type":"dado_blind"},"expect":{"reply":{"result":{"overlaps":[{"a":"LF Assembled Top","b":"LF Panel 1 (Acrylic)","volume_mm3":63.0},{"a":"LF Assembled Bottom","b":"LF Panel 1 (Acrylic)","volume_mm3":63.0}]}},"model":{"body_count":9}}}
+{"entry":"lightbox","params":{"joint_type":"dado_blind"},"expect":{"reply":{"result":{"overlaps":[]}},"model":{"body_count":9}}}

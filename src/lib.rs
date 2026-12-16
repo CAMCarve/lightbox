@@ -23,7 +23,7 @@ mod model;
 mod routing;
 mod tools;
 
-use frame::{Layer, Plan, Spec};
+use frame::{Layer, Notch, Plan, Spec};
 use geom::Run;
 use routing::Pick;
 
@@ -179,8 +179,8 @@ fn toolpath_phase(
 
 /// Build the 3D model over the drawn sketches, and check the assembled frame's fit. A step
 /// SolidCraft refuses stops the model with a warning: the drawings and toolpaths don't need it.
-fn build_model(s: &Spec, plan: &Plan, bit: f64, warnings: &mut Vec<String>) -> Result<Value, PluginError> {
-    for (cmd, params) in model::steps(s, plan, bit) {
+fn build_model(s: &Spec, plan: &Plan, bit: f64, notches: &[Vec<Notch>], warnings: &mut Vec<String>) -> Result<Value, PluginError> {
+    for (cmd, params) in model::steps(s, plan, bit, notches) {
         match run(&cmd, &params) {
             Ok(_) => {}
             Err(PluginError::CommandFailed(f)) => {
@@ -252,6 +252,9 @@ fn build(p: &Value) -> Result<Value, PluginError> {
         frame::Fixes::default()
     };
     let plan = frame::plan(&s);
+    // The panels' corner bites, worked out once: the model draws the panels with them, and the
+    // cut list says where they are (review #2's finding 2).
+    let notches = model::panel_notches(&s);
     let (cuts, notes) = if s.toolpaths { routing::cuts(&s, &plan, &fixes, &bits) } else { (vec![], vec![]) };
     // This plugin's toolpaths from an earlier run, removed by name before this run's are made:
     // a re-run makes them all again, and a create refuses a name the job already holds. The
@@ -300,9 +303,9 @@ fn build(p: &Value) -> Result<Value, PluginError> {
         run("timeline.delete", &json!({ "feature": name }))?;
     }
     let drawn = draw(&plan)?;
-    let model = if s.model { build_model(&s, &plan, bits.finish.1, &mut warnings)? } else { json!({ "bodies": [] }) };
+    let model = if s.model { build_model(&s, &plan, bits.finish.1, &notches, &mut warnings)? } else { json!({ "bodies": [] }) };
     let toolpaths = if s.toolpaths { toolpath_phase(&list, &s, &plan, &held, &cuts, &drawn, &mut warnings)? } else { vec![] };
-    let mut out = frame::report(&s, &plan);
+    let mut out = frame::report(&s, &plan, &notches);
     out["boards"] = json!(plan.boards.len());
     out["sketches"] = json!(plan.layers.iter().map(|(l, _)| l.sketch()).collect::<Vec<_>>());
     out["bodies"] = model["bodies"].clone();

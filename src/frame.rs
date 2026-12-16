@@ -1226,10 +1226,10 @@ impl JointCut {
 
 /// One band of a board's end: from `y0` to `y1` of its depth, the end at `x` along it.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Band {
-    y0: f64,
-    y1: f64,
-    x: f64,
+pub struct Band {
+    pub y0: f64,
+    pub y1: f64,
+    pub x: f64,
 }
 
 /// A joint pocket on a board, board-local: its rectangle.
@@ -1278,7 +1278,7 @@ fn yspan(s: &Spec) -> (f64, f64) {
 /// One end of a board of length `l` (`left`: the end at 0): its outline bands and its pockets,
 /// board-local. A receiving board takes the groove, dado or rabbet; an inserting one the tongue,
 /// tenon or end.
-fn end(s: &Spec, l: f64, receiving: bool, left: bool) -> (Vec<Band>, Vec<Pocket>) {
+pub fn end(s: &Spec, l: f64, receiving: bool, left: bool) -> (Vec<Band>, Vec<Pocket>) {
     let (t, d, tt, e) = (s.t, s.d, s.tt, s.e);
     let base = if left { 0.0 } else { l };
     let at_end = if left { 0.0 } else { l - t };
@@ -1344,6 +1344,20 @@ pub const RELIEF_CLEAR: f64 = 0.1;
 pub fn dogbone(bit_r: f64) -> (f64, f64) {
     (bit_r + RELIEF_CLEAR, (bit_r - RELIEF_CLEAR).max(bit_r / 2.0))
 }
+
+/// A bite out of a panel's edge, so the panel's corners clear a stopped slot's ends: a rectangle
+/// in the panel's own coordinates (from the panel's lower-left corner, mm), and the edge it is
+/// taken from — 0 bottom, 1 right, 2 top, 3 left. The model draws the panel with its bites, and
+/// the cut list says where they are (review #2's finding 2).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Notch {
+    pub x0: f64,
+    pub y0: f64,
+    pub x1: f64,
+    pub y1: f64,
+    pub edge: u8,
+}
+
 /// How far a pocket runs past the board's edge, over the bit's radius.
 const RUN_PAST: f64 = 0.25;
 
@@ -1662,8 +1676,9 @@ fn ring(at: P, w: f64, h: f64, inset: f64, nw: u32, nh: u32, r: f64) -> Vec<Shap
 }
 
 /// The run's report on the frame: the joint, each board's machining, the cut list and the sheet
-/// check, sizes in the form's units.
-pub fn report(s: &Spec, plan: &Plan) -> Value {
+/// check, sizes in the form's units. `notches`: the panel corner bites, per slot — the cut list
+/// says where a panel's corners are bitten so it clears its stopped slots (review #2's finding 2).
+pub fn report(s: &Spec, plan: &Plan, notches: &[Vec<Notch>]) -> Value {
     let u = |v: f64| show(v, s.inches);
     let j = s.joint;
     // Each pair's overall length, its tongues or fingers included: the stock it is cut from.
@@ -1731,11 +1746,19 @@ pub fn report(s: &Spec, plan: &Plan) -> Value {
             json!({ "part": format!("{} board", pair(names[2], names[3])), "qty": 2, "size": size(l_ins, s.d, s.t) }),
         ];
         for (i, sl) in s.slots.iter().enumerate().filter(|(_, sl)| sl.on) {
+            // The panel's corners are bitten clear of the stopped slots' ends: the cut list says
+            // where, so the panel is cut to fit as drawn (review #2's finding 2).
+            let notched = notch_note(s, notches.get(i).map_or(&[][..], |v| v.as_slice()));
+            let note = if notched.is_empty() {
+                "about: the opening plus twice the groove depth".to_string()
+            } else {
+                format!("about: the opening plus twice the groove depth; notched: {notched}")
+            };
             list.push(json!({
                 "part": format!("Panel {} ({})", i + 1, sl.material()),
                 "qty": 1,
                 "size": size(s.iw + 2.0 * sl.d, s.ih + 2.0 * sl.d, sl.w),
-                "note": "about: the opening plus twice the groove depth",
+                "note": note,
             }));
         }
         if let Some(b) = &s.back {
@@ -1762,6 +1785,45 @@ pub fn report(s: &Spec, plan: &Plan) -> Value {
         });
     }
     out
+}
+
+/// The cut list's note on a panel's corner bites, in the form's units: each bite's edge, size
+/// and where along it. Empty when the panel needs no bites — its corners clear the stopped
+/// slots' ends as they are (review #2's finding 2).
+fn notch_note(s: &Spec, notches: &[Notch]) -> String {
+    let u = |v: f64| show(v, s.inches);
+    let names = ["bottom", "right", "top", "left"];
+    let mut out: Vec<String> = Vec::new();
+    for edge in 0..4u8 {
+        // The bites on this edge, ordered along it: by x for the bottom and top edges, by y for
+        // the sides. Each is (its extent along the edge's start, its end, its depth into the
+        // panel).
+        let mut bites: Vec<(f64, f64, f64)> = notches
+            .iter()
+            .filter(|n| n.edge == edge)
+            .map(|n| match edge {
+                0 | 2 => (n.x0, n.x1, n.y1 - n.y0),
+                _ => (n.y0, n.y1, n.x1 - n.x0),
+            })
+            .collect();
+        if bites.is_empty() {
+            continue;
+        }
+        bites.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let corner = if edge == 0 || edge == 2 { "left" } else { "bottom" };
+        for (p0, p1, depth) in bites {
+            out.push(format!(
+                "{} edge: {} × {} bite, {} to {} from the {} corner",
+                names[edge as usize],
+                u(p1 - p0),
+                u(depth),
+                u(p0),
+                u(p1),
+                corner
+            ));
+        }
+    }
+    out.join("; ")
 }
 
 /// A length in the form's units, without its unit.
@@ -1836,7 +1898,7 @@ mod tests {
     fn the_cut_list_gives_each_boards_overall_length() {
         let len = |p: Value| {
             let s = spec(p);
-            let r = report(&s, &plan(&s));
+            let r = report(&s, &plan(&s), &[]);
             (r["cut_list"][0]["size"].as_str().unwrap().to_string(), r["cut_list"][1]["size"].as_str().unwrap().to_string())
         };
         assert_eq!(len(json!({})), ("236 × 50 × 18 mm".into(), "318 × 50 × 18 mm".into()), "the tongues included");
@@ -1938,7 +2000,7 @@ mod tests {
         b["led_stopped"] = json!(false);
         let s = spec(b);
         assert_eq!(plan(&s).shapes(Layer::Led)[0].bbox().1[0], 19.0 + 236.0, "the full length");
-        let r = report(&spec(base.clone()), &plan(&spec(base.clone())));
+        let r = report(&spec(base.clone()), &plan(&spec(base.clone())), &[]);
         assert_eq!(
             r["led"],
             "12.7 mm wide × 4.76 mm deep on the inside face of all four boards, starting 12.7 mm above where slot 2 (Plywood) starts, 17.7 mm from the back face, stopped at the inside corners on both ends"
@@ -2143,7 +2205,7 @@ mod tests {
         let (hlo, hhi) = bbox(p.shapes(Layer::Marquee));
         assert!(hlo[0] > flo[0] && hlo[1] > flo[1] && hhi[0] < fhi[0] && hhi[1] < fhi[1]);
         assert!(!p.shapes(Layer::Labels).is_empty());
-        let r = report(&s, &p);
+        let r = report(&s, &p, &[]);
         assert_eq!(r["cut_list"].as_array().unwrap().len(), 2 + 1 + 1 + 1 + 1);
         assert_eq!(r["sheet"]["fits"], true);
     }

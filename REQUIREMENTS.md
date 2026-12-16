@@ -56,8 +56,9 @@ diffuser, artwork and a back). Optionally, make the toolpaths in the design's ro
   workpiece's end.
 - **P5** It checks that slots don't overlap each other or the joint, leave enough wall between
   them, and that the boards are long enough for a stopped slot. With stopped slots, a full-size
-  panel's corners can reach past a slot's end: the assembled model's check says so, and the
-  corners are then notched by hand.
+  panel's corners can reach past a slot's end into the board: the model draws the panel with its
+  corners bitten clear of that wood, and the cut list gives every bite's size and place, so the
+  panel is cut to fit as drawn.
 
 ## 5. Optional add-ons (each off by default; each drawn and toolpathed separately)
 
