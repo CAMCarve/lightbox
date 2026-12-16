@@ -1,7 +1,7 @@
 {
   "id": "lightbox",
   "name": "CAMCarve Lightbox Frame",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "min_host_version": "0.63.0",
   "description": "A lightbox frame's boards laid flat with their corner joints, panel slots and add-ons: sketches, a 3D model with the frame assembled, and toolpaths written into the design's routing job. A port of the Lightbox Frame Creator gadget.",
   "capabilities": [
@@ -53,7 +53,9 @@
         "slots": [
           {
             "kind": "ribbon",
-            "name": "Lightbox Frame"
+            "name": "Routing",
+            "label": "Lightbox Frame",
+            "model_group": false
           },
           {
             "kind": "menu",
@@ -380,7 +382,7 @@
             },
             "slot1_enable": {
               "title": "Slot 1",
-              "description": "A groove the full length of every board, holding a panel",
+              "description": "A stopped dado in every board, holding a panel: it leaves the minimum web of wood at the board's ends, so it runs out to no end",
               "x-solidcraft-section": "Panel Slots",
               "type": "boolean",
               "default": true
@@ -437,7 +439,7 @@
             },
             "slot2_enable": {
               "title": "Slot 2",
-              "description": "A groove the full length of every board, holding a panel",
+              "description": "A stopped dado in every board, holding a panel: it leaves the minimum web of wood at the board's ends, so it runs out to no end",
               "type": "boolean",
               "default": false
             },
@@ -493,7 +495,7 @@
             },
             "slot3_enable": {
               "title": "Slot 3",
-              "description": "A groove the full length of every board, holding a panel",
+              "description": "A stopped dado in every board, holding a panel: it leaves the minimum web of wood at the board's ends, so it runs out to no end",
               "type": "boolean",
               "default": false
             },
@@ -549,7 +551,7 @@
             },
             "panel_min_web": {
               "title": "Minimum web",
-              "description": "The least wood left between two slots, or under a groove: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "description": "The least wood left between two slots, under a groove, or at a slot's stopped ends: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
               "type": "string",
               "default": "3 mm"
             },

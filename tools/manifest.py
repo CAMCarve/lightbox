@@ -93,13 +93,13 @@ check("corner_relief", S, "Dogbone corner relief", True,
 S = "Panel Slots"
 for i, (on, mat, w, d, sb) in enumerate([(True, "acrylic", "3 mm", "8 mm", "5 mm"), (False, "plywood", "6 mm", "8 mm", "30 mm"), (False, "acrylic", "3 mm", "8 mm", "15 mm")], 1):
     k = f"slot{i}_"
-    check(k + "enable", S, f"Slot {i}", on, "A groove the full length of every board, holding a panel")
+    check(k + "enable", S, f"Slot {i}", on, "A stopped dado in every board, holding a panel: it leaves the minimum web of wood at the board's ends, so it runs out to no end")
     on_ = when(k + "enable", True)
     choice(k + "material", S, f"Slot {i} material", mat, [("acrylic", "Acrylic"), ("plywood", "Plywood")], "What the panel is: it names the slot's sketch and toolpath", **on_)
     length(k + "width", S, f"Slot {i} width", w, "The panel's thickness plus its clearance", **on_)
     length(k + "depth", S, f"Slot {i} depth", d, "How deep the groove is cut", **on_)
     length(k + "setback", S, f"Slot {i} setback", sb, "From the back face to the groove's near wall", **on_)
-length("panel_min_web", S, "Minimum web", "3 mm", "The least wood left between two slots, or under a groove")
+length("panel_min_web", S, "Minimum web", "3 mm", "The least wood left between two slots, under a groove, or at a slot's stopped ends")
 
 S = "Layout"
 length("piece_gap", S, "Gap between pieces", "10 mm", "Space between the boards on the sheet")
@@ -224,7 +224,7 @@ f("profile_finish_allowance", S, "Profile finishing allowance",
   **when_all(("create_toolpaths", True), ("rough_enable", True), ("rough_profile", True)))
 
 man = {
-    "id": "lightbox", "name": "CAMCarve Lightbox Frame", "version": "0.2.0", "min_host_version": "0.63.0",
+    "id": "lightbox", "name": "CAMCarve Lightbox Frame", "version": "0.3.0", "min_host_version": "0.63.0",
     "description": "A lightbox frame's boards laid flat with their corner joints, panel slots and add-ons: sketches, a 3D model with the frame assembled, and toolpaths written into the design's routing job. A port of the Lightbox Frame Creator gadget.",
     "capabilities": ["commands@0.2", "dialog@0.1"],
     "$defs": {"tool": {"type": "string", "default": "none", "x-solidcraft-choices": "hook"}},
@@ -237,7 +237,7 @@ man = {
         "limits": {"fuel": 100000000000, "memory_mib": 128, "deadline_ms": 30000},
         "entries": [{
             "name": "lightbox", "kind": "command", "effect": "edit", "dialog_hook": True,
-            "slots": [{"kind": "ribbon", "name": "Lightbox Frame"}, {"kind": "menu", "name": "Lightbox Frame"}],
+            "slots": [{"kind": "ribbon", "name": "Routing", "label": "Lightbox Frame", "model_group": False}, {"kind": "menu", "name": "Lightbox Frame"}],
             "input_schema": {"type": "object", "description": "A lightbox frame's four boards, drawn with their joints, slots and add-ons, modelled and toolpathed",
                              "x-solidcraft-icon": "icons/lightbox-frame.svg", "x-solidcraft-field-order": "declared", "x-solidcraft-sections": "collapsible",
                              "x-solidcraft-preview": False, "properties": props}}]}}
