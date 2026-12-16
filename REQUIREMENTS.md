@@ -51,9 +51,13 @@ diffuser, artwork and a back). Optionally, make the toolpaths in the design's ro
   from the back face.
 - **P3** Each slot has a material type, acrylic or plywood, and each type has its own default
   clearance and depth.
-- **P4** *(ours)* A slot runs the full length of each board, and is stopped or handled at the
-  corners so it doesn't break through the joint.
-- **P5** It checks that slots don't overlap each other or the joint, and leave enough wall.
+- **P4** *(ours)* A slot is always a stopped dado: it leaves at least the minimum web of wood at
+  each board's ends, its tongues and fingers included, so no slot ever runs through to a
+  workpiece's end.
+- **P5** It checks that slots don't overlap each other or the joint, leave enough wall between
+  them, and that the boards are long enough for a stopped slot. With stopped slots, a full-size
+  panel's corners can reach past a slot's end: the assembled model's check says so, and the
+  corners are then notched by hand.
 
 ## 5. Optional add-ons (each off by default; each drawn and toolpathed separately)
 

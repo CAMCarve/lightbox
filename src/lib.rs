@@ -205,12 +205,14 @@ fn build_model(s: &Spec, plan: &Plan, bit: f64, warnings: &mut Vec<String>) -> R
             })
             .collect();
         for o in &overlaps {
-            warnings.push(format!(
-                "assembled, {} and {} overlap ({} mm³): that corner doesn't close as drawn",
-                o["a"].as_str().unwrap_or("?"),
-                o["b"].as_str().unwrap_or("?"),
-                o["volume_mm3"]
-            ));
+            let a = o["a"].as_str().unwrap_or("?");
+            let b = o["b"].as_str().unwrap_or("?");
+            let why = if a.contains("Panel") || b.contains("Panel") {
+                "the panel's corner reaches past the slot's stopped end into the board: notch the panel's corners to clear it"
+            } else {
+                "that corner doesn't close as drawn"
+            };
+            warnings.push(format!("assembled, {a} and {b} overlap ({} mm³): {why}", o["volume_mm3"]));
         }
         out["assembled"] = json!(assembled);
         out["overlaps"] = json!(overlaps);

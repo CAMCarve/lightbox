@@ -603,12 +603,6 @@ impl Spec {
         }
     }
 
-    /// Whether a board's ends run on to the corner at full thickness: the plain dado's ends, the
-    /// box joint's fingers, the half-lap. The panel slots run through them.
-    pub fn full_ends(&self) -> bool {
-        matches!(self.joint, Joint::DadoThrough | Joint::DadoBlind | Joint::Box | Joint::HalfLap)
-    }
-
     /// The back panel's size: over the frame's outside, or inside its opening less the clearance.
     pub fn back_size(&self, b: &Back) -> (f64, f64) {
         if b.inset_fit { (self.iw - 2.0 * b.clearance, self.ih - 2.0 * b.clearance) } else { (self.iw + 2.0 * self.t, self.ih + 2.0 * self.t) }
@@ -678,6 +672,26 @@ impl Spec {
         }
         if s.min_web < 0.0 {
             return Err(bad("panel_min_web", "Minimum web thickness can't be negative"));
+        }
+        // The slots are stopped dados: each leaves the minimum web at the board's ends, so every
+        // board must run further than twice the web along its slots' run, ends included.
+        if s.slots.iter().any(|sl| sl.on) {
+            let (l_recv, l_ins) = self.lengths();
+            for (l, receiving) in [(l_recv, true), (l_ins, false)] {
+                let (lb, _) = end(self, l, receiving, true);
+                let (rb, _) = end(self, l, receiving, false);
+                let span = rb.iter().map(|b| b.x).fold(l, f64::max) - lb.iter().map(|b| b.x).fold(0.0, f64::min);
+                if span <= 2.0 * s.min_web {
+                    return Err(bad(
+                        "panel_min_web",
+                        format!(
+                            "A stopped slot leaves the minimum web of {} at each end, but a board is only {} long: reduce the minimum web, or make the frame larger",
+                            u(s.min_web),
+                            u(span)
+                        ),
+                    ));
+                }
+            }
         }
         for i in 0..3 {
             for j in i + 1..3 {
@@ -1500,12 +1514,11 @@ pub fn plan(s: &Spec) -> Plan {
             Some((chamfer, size)) if receiving => rounded_rect(base[0], base[1], l, d, size, chamfer),
             _ => relieved_outline(base, &lb, &rb, relief, &mut unrelieved),
         });
-        // The panel slots run the board's length, and on through ends that reach the corner at
-        // full thickness, so a panel's corners seat there too.
-        let (from, to) =
-            if s.full_ends() { (lb.iter().map(|b| b.x).fold(0.0, f64::min), rb.iter().map(|b| b.x).fold(l, f64::max)) } else { (0.0, l) };
-        // With relief they run on past the ends, so the bit cuts them out square there.
-        let (from, to) = (from - past, to + past);
+        // The panel slots are stopped dados: each stops the minimum web of wood short of the
+        // board's ends — its tongues and fingers included — so no slot ever runs through to a
+        // workpiece's end.
+        let from = lb.iter().map(|b| b.x).fold(0.0, f64::min) + s.min_web;
+        let to = rb.iter().map(|b| b.x).fold(l, f64::max) - s.min_web;
         for (k, sl) in s.slots.iter().enumerate().filter(|(_, sl)| sl.on) {
             slots[k].push(rect(base[0] + from, base[1] + sl.sb, to - from, sl.w));
         }
@@ -1812,9 +1825,10 @@ mod tests {
         assert_eq!(rabbet.len(), 4);
         assert_eq!(rabbet[0], rect(10.0, 130.0, 9.0, 42.0));
         assert_eq!(JointCut::Rabbet.depth(&s), 12.0);
-        // Slot 1 on every board, 5 from the back, 3 wide.
+        // Slot 1 on every board: a stopped dado, 5 from the back, 3 wide, stopping the minimum
+        // web's worth (3) short of the board's ends, the tongues included.
         assert_eq!(p.shapes(Layer::Slot(0)).len(), 4);
-        assert_eq!(p.shapes(Layer::Slot(0))[3], rect(19.0, 195.0, 300.0, 3.0));
+        assert_eq!(p.shapes(Layer::Slot(0))[3], rect(13.0, 195.0, 312.0, 3.0));
         assert_eq!(p.max, [19.0 + 300.0 + 9.0, 10.0 + 4.0 * 60.0 - 10.0]);
     }
 
@@ -1855,8 +1869,8 @@ mod tests {
         let rabbet = &p.shapes(Layer::Joint(JointCut::Rabbet))[0];
         assert!(matches!(rabbet, Shape::Poly(q) if q.len() == 4));
         assert_eq!(rabbet.bbox(), ([10.0 - 1.75, 130.0 + 8.0 - 1.75], [19.0, 130.0 + 42.0 + 1.75]));
-        // The panel slots run past both ends.
-        assert_eq!(p.shapes(Layer::Slot(0))[0].bbox(), ([19.0 - 1.75, 15.0], [255.0 + 1.75, 18.0]));
+        // The panel slots are stopped dados: the minimum web of wood at each end.
+        assert_eq!(p.shapes(Layer::Slot(0))[0].bbox(), ([22.0, 15.0], [252.0, 18.0]));
         assert!(p.notes.is_empty());
         // Off: the plain rectangles.
         let s = spec(json!({"joint_type": "td_blind", "corner_relief": false}));
@@ -1971,9 +1985,27 @@ mod tests {
         // Both boards are the length between the corners, the fingers running on to the corner.
         assert_eq!(s.lengths(), (200.0, 300.0));
         assert_eq!(o[0].bbox(), ([10.0, 10.0], [10.0 + 18.0 + 200.0 + 18.0, 60.0]));
-        // The panel slot runs on through the fingers.
-        assert_eq!(p.shapes(Layer::Slot(0))[0].bbox(), ([10.0, 15.0], [246.0, 18.0]));
+        // The panel slot is a stopped dado: the minimum web short of the fingers' ends.
+        assert_eq!(p.shapes(Layer::Slot(0))[0].bbox(), ([13.0, 15.0], [243.0, 18.0]));
         assert!(p.layers.iter().all(|(l, _)| !matches!(l, Layer::Joint(_))));
+    }
+
+    #[test]
+    fn the_panel_slots_are_stopped_dados_on_every_joint() {
+        // Every joint: each board's slots stop at least the minimum web short of the board's
+        // ends, the tongues and fingers included, so no slot runs through to a workpiece's end.
+        for (_, key, ..) in JOINTS {
+            let s = spec(json!({"joint_type": key, "panel_min_web": "5", "corner_relief": false}));
+            let p = plan(&s);
+            for (k, board) in p.boards.iter().enumerate().take(4) {
+                let (olo, ohi) = p.shapes(Layer::Outlines)[k].bbox();
+                let (lo, hi) = p.shapes(Layer::Slot(0))[k].bbox();
+                assert!(lo[0] >= olo[0] + 5.0 - 1e-9 && hi[0] <= ohi[0] - 5.0 + 1e-9, "{key}: {}'s slot reaches its ends", board.name);
+            }
+        }
+        // A board too short to stop the slot at both ends: a form error on the minimum web.
+        assert_eq!(field(Spec::from_form(&json!({"inner_width": "40", "inner_height": "40", "panel_min_web": "30"}))), "panel_min_web");
+        assert!(Spec::from_form(&json!({"inner_width": "40", "inner_height": "40", "panel_min_web": "25"})).is_ok());
     }
 
     #[test]
