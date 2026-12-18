@@ -37,5 +37,6 @@ test -f "dist/lightbox/$module" || { echo "dist/lightbox/$module was not built" 
 rm -rf dist/lightbox/tests && cp -r tests dist/lightbox/tests
 # The icons: named in the manifest.
 cp -r icons dist/lightbox/icons
-(cd dist/lightbox && zip -qXr "../lightbox.zip" plugin.json "$module" icons tests)
+cp LICENSE NOTICE dist/lightbox/
+(cd dist/lightbox && zip -qXr "../lightbox.zip" plugin.json "$module" LICENSE NOTICE icons tests)
 ls -l dist/*.zip
