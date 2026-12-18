@@ -228,14 +228,14 @@ f("profile_finish_allowance", S, "Profile finishing allowance",
   **when_all(("create_toolpaths", True), ("rough_enable", True), ("rough_profile", True)))
 
 man = {
-    "id": "lightbox", "name": "CAMCarve Lightbox Frame", "version": "0.4.0", "min_host_version": "0.65.0",
+    "id": "lightbox", "name": "CAMCarve Lightbox Frame", "version": "0.5.0", "min_host_version": "0.65.0",
     "description": "A lightbox frame's boards laid flat with their corner joints, panel slots and add-ons: sketches, a 3D model with the frame assembled, and toolpaths written into the design's routing job. A port of the Lightbox Frame Creator gadget.",
     "capabilities": ["commands@0.2", "dialog@0.1"],
     "$defs": {"tool": {"type": "string", "default": "none", "x-solidcraft-choices": "hook"},
               "material": {"type": "string", "default": "job", "x-solidcraft-choices": "hook"}},
     "runtime": {
         "module": "lightbox.wasm",
-        "commands": sorted(["document.inspect", "inspect.interference", "routing.job_setup", "routing.list", "routing.material.list", "routing.tool.add", "routing.tool.edit",
+        "commands": sorted(["document.inspect", "inspect.interference", "routing.job_setup", "routing.library.list", "routing.list", "routing.material.list", "routing.tool.add", "routing.tool.delete", "routing.tool.edit",
                             "routing.toolpath.delete", "routing.toolpath.pocket", "routing.toolpath.profile", "routing.toolpath.quick_engrave",
                             "routing.toolpath.regenerate", "sketch.arc.three_point", "sketch.circle.center", "sketch.create", "sketch.finish",
                             "sketch.line", "solid.box", "solid.extrude", "solid.move", "timeline.delete"]),
