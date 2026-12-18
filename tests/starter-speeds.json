@@ -1,0 +1,19 @@
+{
+  "entry": "lightbox",
+  "description": "A bit of a starter tool's size takes that tool's speeds and feeds for the job's material",
+  "design": "design-held-job.sc",
+  "params": {
+    "create_toolpaths": true,
+    "bit_diameter": "1/8 in"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "warnings": [],
+        "speeds_and_feeds": [
+          "LF_FinishBit takes its speeds and feeds for MDF from the starter tool 1/8 in end mill"
+        ]
+      }
+    }
+  }
+}

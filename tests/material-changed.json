@@ -13,7 +13,8 @@
         "warnings": [
           "the job's material is now Aluminium (it was MDF), and the design's other toolpaths are cut in it too: check Profile before exporting",
           "LF_FinishBit has no cutting data for Aluminium: G-code export refuses its toolpaths until the Tool Database (Routing tab) has some"
-        ]
+        ],
+        "speeds_and_feeds": []
       }
     }
   }

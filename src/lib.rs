@@ -21,6 +21,7 @@ mod frame;
 mod geom;
 mod materials;
 mod model;
+mod own_bits;
 mod routing;
 mod tools;
 
@@ -29,8 +30,14 @@ use geom::Run;
 use routing::Pick;
 
 use materials::Material;
+use own_bits::BitPlan;
 
 struct Plugin;
+
+/// The job's machine, as `routing.list` gives it; empty when it names none.
+fn machine_of(list: &Value) -> &str {
+    list["machine_name"].as_str().map(str::trim).unwrap_or_default()
+}
 
 /// The manifest, for the dialog's length defaults.
 const MANIFEST: &str = include_str!("../plugin.json");
@@ -124,7 +131,7 @@ fn draw(plan: &Plan) -> Result<HashMap<Layer, Drawn>, PluginError> {
 /// against the budget before anything is drawn. Returns the toolpath names made.
 fn toolpath_phase(
     job: &Value,
-    owned: &(Vec<routing::OwnedTool>, Vec<Value>),
+    tools: &BitPlan,
     cuts: &[routing::Cut],
     drawn: &HashMap<Layer, Drawn>,
     warnings: &mut Vec<String>,
@@ -133,18 +140,14 @@ fn toolpath_phase(
     // design does not have them, edited to the form's sizes when it does (the owner, 2026-12-16:
     // the run was designating LF_* tools that are not in the Tool Database even when a tool was
     // picked). A field that picked a design tool is that tool, as it is: nothing to add or edit.
-    let (missing, edits) = owned;
     // The job's material: the layout with its margins, or the job's own size when that's bigger,
     // never made smaller; its corner at 0, 0 and the material's thickness. The job's type and
     // units are not given — the design keeps what it holds.
     // The form's material, when it isn't the job's, goes with it, before the toolpaths read it.
     run("routing.job_setup", job)?;
-    // The bits: the form owns their sizes; what the Routing tab set beside them stays.
-    for t in missing {
-        run("routing.tool.add", &json!({ "name": t.name, "kind": t.kind, "diameter": t.diameter }))?;
-    }
-    for edit in edits {
-        run("routing.tool.edit", edit)?;
+    // The bits: the form owns their sizes; what the user set beside them stays.
+    for (cmd, params) in &tools.calls {
+        run(cmd, params)?;
     }
     // The toolpaths, in cutting order, each over what its sketch holds: every closed shape, or
     // for the labels, the line ids the run recorded while drawing.
@@ -283,7 +286,12 @@ fn build(p: &Value) -> Result<Value, PluginError> {
     let job = Material::of_job(&list, &database);
     let changed = if s.toolpaths { materials::picked(p, &job, &database) } else { None };
     // The tools the toolpath phase adds to or edits in the design (see [`toolpath_phase`]).
-    let owned = if s.toolpaths { (routing::missing_tools(&list, &bits), routing::tool_edits(&list, &bits)) } else { (vec![], vec![]) };
+    let owned = if s.toolpaths {
+        let library = run("routing.library.list", &own_bits::starter_library())?;
+        own_bits::plan_bits(&routing::own_bits(&bits), &list, &library, changed.as_ref().unwrap_or(&job), machine_of(&list))
+    } else {
+        BitPlan::default()
+    };
     // Everything the run will ask of SolidCraft, counted before it changes anything: removing the
     // last run's toolpaths and drawings, drawing, the model and its check, the Job Setup, the
     // tools the run owns and the toolpaths.
@@ -292,7 +300,7 @@ fn build(p: &Value) -> Result<Value, PluginError> {
         + last.len()
         + draw_calls(&plan)
         + if s.model { model::MAX_CALLS + 1 } else { 0 }
-        + if s.toolpaths { 1 + owned.0.len() + owned.1.len() + cuts.len() + 2 } else { 0 };
+        + if s.toolpaths { 1 + owned.calls.len() + cuts.len() + 2 } else { 0 };
     if needed > CALL_BUDGET {
         return Err(bad(
             busiest(&s),
@@ -317,6 +325,7 @@ fn build(p: &Value) -> Result<Value, PluginError> {
     if let Some(to) = &changed {
         setup["material_name"] = json!(to.name);
     }
+    warnings.extend(BitPlan::lines(&owned.warnings, &bits.names()));
     let toolpaths = if s.toolpaths { toolpath_phase(&setup, &owned, &cuts, &drawn, &mut warnings)? } else { vec![] };
     let mut out = frame::report(&s, &plan, &notches);
     out["boards"] = json!(plan.boards.len());
@@ -330,6 +339,7 @@ fn build(p: &Value) -> Result<Value, PluginError> {
     out["toolpaths"] = json!(toolpaths);
     if s.toolpaths {
         let material = changed.as_ref().unwrap_or(&job);
+        out["speeds_and_feeds"] = json!(BitPlan::lines(&owned.copied, &bits.names()));
         out["material"] = json!(material.is_named().then_some(&material.name));
         out["corrections"] = json!({ "applied": fixes.applied, "skipped": fixes.skipped, "check": fixes.kept });
         out["toolpath_notes"] = json!(notes);
@@ -390,14 +400,16 @@ impl exports::craft::plugin::dialog_provider::Guest for Plugin {
             let database = read("routing.material.list");
             let job = Material::of_job(&list, &database);
             let material = materials::picked(&values, &job, &database).unwrap_or_else(|| job.clone());
-            let machine = list["machine_name"].as_str().map(str::trim).unwrap_or_default();
+            let machine = machine_of(&list);
             if let Value::Object(tool_fields) = tools::fields(&values, &list, &material, machine) {
                 out.extend(tool_fields);
             }
             // The bits a run of the form as it stands would cut with; none while a field can't be read.
             let designs = routing::design_tools(&list);
-            let bits = Spec::from_form(&values).and_then(|s| routing::bits(&s, &designs)).map(|b| b.names()).unwrap_or_default();
-            let lacking = materials::lacking(bits, &list, &material, machine);
+            let library = run("routing.library.list", &own_bits::starter_library()).unwrap_or_default();
+            let (used, own) =
+                Spec::from_form(&values).and_then(|s| routing::bits(&s, &designs)).map(|b| (b.names(), routing::own_bits(&b))).unwrap_or_default();
+            let lacking = own_bits::plan_bits(&own, &list, &library, &material, machine).lacking_of(used, &own, &list, &material, machine);
             out.insert("material".into(), materials::field(&job, &material, &lacking, &database));
         }
         Ok(Value::Object(out).to_string())

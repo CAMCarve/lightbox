@@ -41,8 +41,11 @@ deletes the last run's sketches, model and toolpaths first.
   job already holds — with the material's thickness and its corner at 0, 0.
 - **The tools**: the two Tool fields pick the design's routing tools (the ones the Routing tab
   holds); with None, the run adds the bits it owns, `LF_FinishBit` and `LF_RoughBit`, at the
-  form's diameters, or edits them when the design already has them. The cutting data beside them
-  is the Routing tab's: the run never touches it.
+  form's diameters, or edits them when the design already has them. When such a bit has no cutting data for the job's
+  material, it takes the speeds and feeds of the starter tool (the Tool Database's *Starter tools*
+  library) of the same kind and size, and the V angle of a V-bit; the reply says which. Data you
+  set is never replaced. Change the bit's size on a later run and copied numbers give way to the new
+  size's, if a starter tool has them; numbers you set stay, and the reply says to check them.
 - **The material**: the **Material** field lists Routing's material database and starts on the job's
   material. Picking another one changes the job's material, for every toolpath in the design: the
   reply names the others it affects. Bits with no cutting data for the material are named in the

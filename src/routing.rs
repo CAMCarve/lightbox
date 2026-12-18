@@ -11,6 +11,7 @@
 use crate::bad;
 use crate::craft::plugin::types::PluginError;
 use crate::frame::{Fixes, JointCut, Layer, Plan, Spec, show};
+use crate::own_bits::OwnBit;
 use serde_json::{Value, json};
 
 /// Every toolpath this plugin makes is named starting with this: a re-run replaces them all.
@@ -204,27 +205,9 @@ pub fn owned_tools(bits: &Bits) -> Vec<OwnedTool> {
     out
 }
 
-/// The tool `list` (a `routing.list` reply) holds under `name`, if the design has one.
-fn held<'a>(list: &'a Value, name: &str) -> Option<&'a Value> {
-    list["tools"].as_array()?.iter().find(|t| t["name"].as_str() == Some(name))
-}
-
-/// The tools the run owns that the design does not have yet: added as they stand.
-pub fn missing_tools(list: &Value, bits: &Bits) -> Vec<OwnedTool> {
-    owned_tools(bits).into_iter().filter(|t| held(list, t.name).is_none()).collect()
-}
-
-/// The tools the design has but the form's bits disagree with: edited to them — the diameter —
-/// while the cutting data beside them is left as the Routing tab set it.
-pub fn tool_edits(list: &Value, bits: &Bits) -> Vec<Value> {
-    owned_tools(bits)
-        .into_iter()
-        .filter_map(|t| {
-            let h = held(list, t.name)?;
-            (h["diameter"].as_f64() != Some(t.diameter) || h["kind"].as_str() != Some(t.kind))
-                .then(|| json!({ "tool": t.name, "kind": t.kind, "diameter": t.diameter }))
-        })
-        .collect()
+/// [`owned_tools`] as the shared bit plan takes them.
+pub fn own_bits(bits: &Bits) -> Vec<OwnBit> {
+    owned_tools(bits).into_iter().map(|t| OwnBit { name: t.name.into(), kind: t.kind.into(), diameter: t.diameter, angle_deg: None }).collect()
 }
 
 /// "LF - Slot 1 (Acrylic) (8.0 mm deep)": in the form's units, as the gadget named them in the job's.
@@ -560,29 +543,14 @@ mod tests {
         // that tool — the run neither adds nor edits its own LF_* bits then. It used to list
         // LF_FinishBit/LF_RoughBit in the Tool Database no matter what the form picked.
         let tools = design_tools();
-        let empty = json!({"tools": []});
         let s = Spec::from_form(&json!({"finish_tool": "T2", "rough_enable": true, "rough_tool": "T2"})).unwrap();
         let b = bits(&s, &tools).unwrap();
         assert!(owned_tools(&b).is_empty(), "both fields picked design tools");
-        assert!(missing_tools(&empty, &b).is_empty());
-        assert!(tool_edits(&empty, &b).is_empty(), "a picked tool keeps the sizes the design holds");
 
         // Nothing picked: the run's own bits, at the form's diameters, as before.
         let s = Spec::from_form(&json!({"bit_diameter": "3", "rough_enable": true, "rough_bit_diameter": "6"})).unwrap();
         let b = bits(&s, &tools).unwrap();
         assert_eq!(owned_tools(&b).iter().map(|t| t.name).collect::<Vec<_>>(), ["LF_FinishBit", "LF_RoughBit"]);
-        assert_eq!(missing_tools(&empty, &b).len(), 2, "the design does not hold them yet");
-        // The design holds them at the form's sizes: nothing to edit.
-        let held = json!({"tools": [
-            {"name": "LF_FinishBit", "kind": "end_mill", "diameter": 3.0},
-            {"name": "LF_RoughBit", "kind": "end_mill", "diameter": 6.0},
-        ]});
-        assert!(tool_edits(&held, &b).is_empty());
-        // … or at other sizes: edited to the form's, the cutting data beside them left alone.
-        let held = json!({"tools": [{"name": "LF_FinishBit", "kind": "end_mill", "diameter": 4.0}]});
-        let edits = tool_edits(&held, &b);
-        assert_eq!(edits.len(), 1);
-        assert_eq!(edits[0], json!({"tool": "LF_FinishBit", "kind": "end_mill", "diameter": 3.0}));
     }
 
     #[test]
