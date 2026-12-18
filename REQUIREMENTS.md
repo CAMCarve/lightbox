@@ -12,7 +12,7 @@ marked *(ours)*. The plugin itself is a port of Mark's gadget; see the README.
 ## 1. Purpose
 
 Generate the four boards of a rectangular lightbox frame, laid flat on the sheet, with matching
-joinery on both boards at each corner. The frame holds up to three panels (for example a
+joinery on both boards at each corner. The frame holds up to six panels (for example a
 diffuser, artwork and a back). Optionally, make the toolpaths in the design's routing job.
 
 ## 2. Frame
@@ -46,23 +46,29 @@ diffuser, artwork and a back). Optionally, make the toolpaths in the design's ro
 
 ## 4. Panel slots
 
-- **P1** Up to 3 slots, each turned on or off on its own.
+- **P1** Up to 6 slots, each turned on or off on its own.
 - **P2** Each slot has a width (the panel's thickness plus clearance), a depth, and a setback
   from the back face.
 - **P3** Each slot has a material type, acrylic or plywood, and each type has its own default
-  clearance and depth.
-- **P4** *(ours)* A slot is always a stopped dado: it leaves at least the minimum web of wood at
-  each board's ends, its tongues and fingers included, so no slot ever runs through to a
-  workpiece's end.
+  clearance and depth. *(ours)* Or **None**: an open channel, for an LED strip or wires. It is cut
+  as entered, and has no panel in the model or the cut list.
+- **P4** *(ours)* A slot is a stopped dado by default: it leaves at least the minimum web of wood
+  at each board's ends, its tongues and fingers included, so it never runs through to a
+  workpiece's end. Each slot can instead be turned **through**: its groove then runs out past both
+  ends of the board, through any fingers or tongues in its band. A through slot's depth must leave
+  the board whole: at the material's thickness it would cut the board in two.
 - **P5** It checks that slots don't overlap each other or the joint, leave enough wall between
   them, and that the boards are long enough for a stopped slot. With stopped slots, a full-size
   panel's corners can reach past a slot's end into the board: the model draws the panel with its
   corners bitten clear of that wood, and the cut list gives every bite's size and place, so the
-  panel is cut to fit as drawn.
+  panel is cut to fit as drawn. A through slot's ends are open — no wood is left at them — so its
+  panel needs no bites.
 
 ## 5. Optional add-ons (each off by default; each drawn and toolpathed separately)
 
-- **A1** LED strip channel: a full-length groove inside the frame.
+- **A1** ~~LED strip channel: a full-length groove inside the frame.~~ Removed: a slot with
+  the material None (P3) is that channel, stopped short of the frame's ends unless it is turned
+  through (P4).
 - **A2** Cable pass-through hole: the user picks the board and its position.
 - **A3** Wall mounting: round holes or keyhole slots, on a chosen board and position.
 - **A4** Removable back panel: its fit, fixed with screws or magnets (matching holes or
@@ -92,7 +98,8 @@ diffuser, artwork and a back). Optionally, make the toolpaths in the design's ro
   - a slot is narrower than the bit, or too deep or too shallow;
   - the finishing allowance is negative or too large for the narrowest groove or shallowest
     pocket.
-- **T7** For problems it can fix, it offers to correct the size first. When a feature can't be
+- **T7** For problems it can fix, it offers to correct the size first. It never changes a size
+  that was entered, by a correction or a starter, unless the user approves that change. When a feature can't be
   cut, that toolpath is skipped and the summary says why. It never makes a toolpath that would
   gouge a neighbour or cut through the part.
 

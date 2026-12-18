@@ -1,8 +1,6 @@
 {
   "entry": "lightbox",
   "params": {
-    "led_enable": true,
-    "led_place": "setback",
     "cable_enable": true,
     "mount_enable": true,
     "mount_type": "keyhole",
@@ -13,6 +11,10 @@
     "marquee_enable": true,
     "labels_enable": true,
     "slot2_enable": true,
+    "slot4_enable": true,
+    "slot5_enable": true,
+    "slot6_enable": true,
+    "frame_depth": "80",
     "model_assembled": false,
     "create_toolpaths": true,
     "bit_diameter": "3",

@@ -1,6 +1,6 @@
 [package]
 name = "lightbox-plugin"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 description = "CAMCarve Lightbox Frame: the four boards of a lightbox frame, with interlocking corners and panel slots, drawn as sketches with routing toolpaths, for SolidCraft"
 license = "Apache-2.0"
@@ -14,7 +14,7 @@ serde_json = "1"
 wit-bindgen = { version = "0.63", default-features = false, features = ["macros", "async"] }
 
 [profile.release]
-opt-level = "z"
+opt-level = 2 # for speed: the form's hook has a fixed, small fuel allowance
 lto = true
 codegen-units = 1
 strip = true

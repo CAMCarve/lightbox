@@ -1,0 +1,15 @@
+{
+  "entry": "lightbox",
+  "description": "A starter never replaces a size that was entered",
+  "params": {
+    "starter": "a4-portrait",
+    "slot1_depth": "5 mm"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "overlaps": []
+      }
+    }
+  }
+}

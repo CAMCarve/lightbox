@@ -40,7 +40,8 @@ fn machine_of(list: &Value) -> &str {
 }
 
 /// The manifest, for the dialog's length defaults.
-const MANIFEST: &str = include_str!("../plugin.json");
+/// Each dialog field's default, written with the manifest by tools/manifest.py.
+const DEFAULTS: &str = include_str!("defaults.json");
 
 const ENTRY: &str = "lightbox";
 
@@ -257,7 +258,7 @@ fn build(p: &Value) -> Result<Value, PluginError> {
     let rough = bits.rough.as_ref().map(|r| r.1);
     let fixes = if s.toolpaths {
         s.check_bits(bits.finish.1, rough)?;
-        frame::auto_correct(&mut s, bits.finish.1, rough)
+        frame::settle_sizes(&mut s, bits.finish.1, rough)?
     } else {
         frame::Fixes::default()
     };
@@ -310,6 +311,9 @@ fn build(p: &Value) -> Result<Value, PluginError> {
         ));
     }
     let mut warnings = plan.notes.clone();
+    // Cut as entered: what that leaves uncut or unsound, and what was suggested, is said.
+    warnings.extend(fixes.skipped.iter().chain(&fixes.kept).cloned());
+    warnings.extend(fixes.suggested.iter().map(|l| format!("Suggested, not changed: {l}")));
     if let Some(to) = &changed {
         warnings.extend(materials::change_warning(&job, to, &list, |n| n.starts_with(routing::PREFIX)));
     }
@@ -341,7 +345,7 @@ fn build(p: &Value) -> Result<Value, PluginError> {
         let material = changed.as_ref().unwrap_or(&job);
         out["speeds_and_feeds"] = json!(BitPlan::lines(&owned.copied, &bits.names()));
         out["material"] = json!(material.is_named().then_some(&material.name));
-        out["corrections"] = json!({ "applied": fixes.applied, "skipped": fixes.skipped, "check": fixes.kept });
+        out["corrections"] = json!({ "suggested": fixes.suggested, "approved": fixes.applied, "skipped": fixes.skipped, "check": fixes.kept });
         out["toolpath_notes"] = json!(notes);
     }
     out["warnings"] = json!(warnings);
@@ -362,22 +366,53 @@ impl exports::craft::plugin::entry::Guest for Plugin {
     }
 }
 
+/// The Suggested sizes field: shown only when the form's sizes have a better one to suggest, its
+/// choices to cut them as entered or to approve exactly the changes listed under it.
+fn suggested_sizes(values: &Value, designs: &[routing::DesignTool]) -> Value {
+    let suggestion = Spec::from_form(values).ok().filter(|s| s.toolpaths).and_then(|s| {
+        let bits = routing::bits(&s, designs).ok()?;
+        frame::suggest(&s, bits.finish.1, bits.rough.as_ref().map(|r| r.1))
+    });
+    let as_entered = json!({ "const": frame::AS_ENTERED, "title": "Cut the sizes as entered" });
+    match suggestion {
+        // An approval left from other sizes stays in sight: it has to be taken back to run.
+        None if form::text(values, "suggested_sizes").is_some_and(|v| v != frame::AS_ENTERED) => {
+            json!({ "choices": [as_entered], "hint": "The sizes have changed and need no suggestion now: pick Cut the sizes as entered" })
+        }
+        None => json!({ "visible": false, "choices": [as_entered] }),
+        Some(s) => json!({
+            "choices": [as_entered, { "const": s.key, "title": "Use the suggested sizes" }],
+            "hint": tools::cap(format!("Suggested: {}", s.lines.join(". "))),
+        }),
+    }
+}
+
+/// The form as it shows with a starter picked. A field nobody touched is sent with the
+/// manifest's default, and shows the starter's value.
+fn as_shown(values: &Value, defaults: &Value) -> Value {
+    let mut p = values.clone();
+    if let Some(o) = p.as_object_mut()
+        && o.get("starter").and_then(Value::as_str).and_then(frame::starter_values).is_some()
+    {
+        o.retain(|k, v| !frame::STARTER_FIELDS.contains(&k.as_str()) || *v != defaults[k.as_str()]);
+    }
+    frame::with_starter(&p)
+}
+
 /// The dialog's patches that need no design: lengths in the units picked, and a starter's sizes.
-fn form_patches(values: &Value) -> serde_json::Map<String, Value> {
-    let filled = frame::with_starter(values);
-    let inches = form::text(&filled, "units").unwrap_or("mm") == "in";
-    let manifest: Value = serde_json::from_str(MANIFEST).unwrap_or_else(|_| json!({}));
-    let mut out = form::length_defaults(&manifest, ENTRY, inches);
-    // A starter fills its fields in and holds them; Custom lets them be edited, from there.
+fn form_patches(values: &Value, shown: &Value, defaults: &Value) -> serde_json::Map<String, Value> {
+    let inches = form::text(shown, "units").unwrap_or("mm") == "in";
+    let mut out = form::length_defaults(defaults, inches);
+    // A starter fills in the fields nobody has (SolidCraft never replaces one that was edited).
+    // They stay open to edit, and a size that isn't the starter's says so: what shows is cut.
     let starter = form::text(values, "starter").and_then(frame::starter_values);
     for field in frame::STARTER_FIELDS {
         let mut patch = out.remove(field).unwrap_or_else(|| json!({}));
-        match starter.as_ref().and_then(|v| v.iter().find(|(k, _)| *k == field)) {
-            Some((_, v)) => {
-                patch["value"] = v.clone();
-                patch["enabled"] = json!(false);
+        if let Some((_, v)) = starter.as_ref().and_then(|v| v.iter().find(|(k, _)| *k == field)) {
+            patch["value"] = v.clone();
+            if let Some(size) = v.as_str().filter(|_| shown[field] != *v) {
+                patch["hint"] = json!(format!("Your size is used. The starter's is {size}: clear the field to use that"));
             }
-            None => patch["enabled"] = json!(true),
         }
         out.insert(field.to_string(), patch);
     }
@@ -391,8 +426,10 @@ impl exports::craft::plugin::dialog_provider::Guest for Plugin {
         if entry != ENTRY {
             return Ok("{}".into());
         }
-        let mut values: Value = serde_json::from_str(&values).unwrap_or_else(|_| json!({}));
-        let mut out = form_patches(&values);
+        let sent: Value = serde_json::from_str(&values).unwrap_or_else(|_| json!({}));
+        let defaults: Value = serde_json::from_str(DEFAULTS).unwrap_or_default();
+        let mut values = as_shown(&sent, &defaults);
+        let mut out = form_patches(&sent, &values, &defaults);
         // The hook runs as a read entry: `routing.list` never fails (a design with no job lists
         // nothing), and the Tool fields stay as the manifest has them when it cannot be read.
         let read = |cmd: &str| run(cmd, &json!({})).unwrap_or_default();
@@ -414,10 +451,12 @@ impl exports::craft::plugin::dialog_provider::Guest for Plugin {
             }
             // The bits a run of the form as it stands would cut with; none while a field can't be read.
             let designs = routing::design_tools(&list);
-            let library = run("routing.library.list", &own_bits::starter_library()).unwrap_or_default();
             let (used, own) =
                 Spec::from_form(&values).and_then(|s| routing::bits(&s, &designs)).map(|b| (b.names(), routing::own_bits(&b))).unwrap_or_default();
+            // The starter tools are a long list to read: only a bit the run would make needs them.
+            let library = if own.is_empty() { Value::Null } else { run("routing.library.list", &own_bits::starter_library()).unwrap_or_default() };
             let lacking = own_bits::plan_bits(&own, &list, &library, &material, machine).lacking_of(used, &own, &list, &material, machine);
+            out.insert("suggested_sizes".into(), suggested_sizes(&values, &designs));
             out.insert("material".into(), materials::field(&job, &material, &lacking, &database));
         }
         Ok(Value::Object(out).to_string())
@@ -430,17 +469,41 @@ export!(Plugin);
 mod tests {
     use super::*;
 
+    fn form_patches(values: &Value) -> serde_json::Map<String, Value> {
+        let defaults: Value = serde_json::from_str(DEFAULTS).unwrap();
+        super::form_patches(values, &as_shown(values, &defaults), &defaults)
+    }
+
     #[test]
-    fn a_starter_fills_its_fields_and_holds_them() {
+    fn the_form_asks_before_a_size_changes() {
+        let none = suggested_sizes(&json!({"create_toolpaths": true}), &[]);
+        assert_eq!(none["visible"], false, "nothing to suggest");
+        assert_eq!(suggested_sizes(&json!({"slot1_depth": "2"}), &[])["visible"], false, "no toolpaths");
+        let some = suggested_sizes(&json!({"create_toolpaths": true, "slot1_depth": "2"}), &[]);
+        assert!(some.get("visible").is_none() && some.get("value").is_none(), "shown, and nothing picked for the user: {some}");
+        assert_eq!(some["choices"][0]["const"], frame::AS_ENTERED);
+        let stale = suggested_sizes(&json!({"create_toolpaths": true, "suggested_sizes": "slot1_depth=3.2000"}), &[]);
+        assert!(stale.get("visible").is_none() && stale["hint"].is_string(), "{stale}");
+        assert_eq!(some["choices"][1]["const"], "slot1_depth=3.2000");
+        assert!(some["hint"].as_str().unwrap().contains("Slot 1's depth 2 mm → 3.2 mm"), "{some}");
+    }
+
+    #[test]
+    fn a_starter_fills_its_fields_and_leaves_yours() {
         let out = form_patches(&json!({"starter": "11x14-portrait", "units": "mm"}));
         assert_eq!(out["inner_width"]["value"], "11 in");
         assert_eq!(out["units"]["value"], "in");
-        assert_eq!(out["inner_width"]["enabled"], false);
+        assert!(out["inner_width"].get("enabled").is_none() && out["inner_width"].get("hint").is_none(), "open to edit");
+        // A depth typed before the starter was picked: the field keeps it, the run cuts it, and
+        // the line under it says what the starter has.
+        let typed = json!({"starter": "a4-portrait", "slot1_depth": "5 mm", "inner_width": "300 mm"});
+        assert_eq!(form_patches(&typed)["slot1_depth"]["hint"], "Your size is used. The starter's is 8 mm: clear the field to use that");
+        assert_eq!(Spec::from_form(&typed).unwrap().slots[0].d, 5.0);
+        assert_eq!(as_shown(&typed, &serde_json::from_str(DEFAULTS).unwrap())["inner_width"], "210 mm", "an untouched field shows the starter's");
         // Lengths with no starter value follow the starter's units.
         assert_eq!(out["origin_x"]["default"], "0.3937 in");
         let custom = form_patches(&json!({"starter": "custom"}));
         assert!(custom["inner_width"].get("value").is_none());
-        assert_eq!(custom["inner_width"]["enabled"], true);
         assert_eq!(custom["inner_width"]["default"], "300 mm");
     }
 
@@ -448,14 +511,31 @@ mod tests {
     fn the_defaults_fit_the_budget() {
         let s = Spec::from_form(&json!({})).unwrap();
         let p = frame::plan(&s);
-        assert!(draw_calls(&p) + model::MAX_CALLS < 60, "{}", draw_calls(&p));
-        // Every add-on at its defaults, with the toolpaths on, still fits a run.
+        assert!(draw_calls(&p) + model::MAX_CALLS < 80, "{}", draw_calls(&p));
+        // Every add-on at its defaults, with the toolpaths on, still fits a run: the count the run
+        // itself checks against the budget — the drawings, the model's worst case and its
+        // interference check, the Job Setup, the tool the run owns, and the toolpaths — stays
+        // under it.
         let s = Spec::from_form(&json!({
-            "led_enable": true, "led_place": "setback", "led_setback": "30", "cable_enable": true, "mount_enable": true, "mount_type": "keyhole", "back_enable": true, "divider_enable": true,
-            "corner_enable": true, "marquee_enable": true, "labels_enable": true, "engrave_tool": "T5", "slot2_enable": true, "slot2_setback": "20", "create_toolpaths": true,
+            "cable_enable": true, "mount_enable": true, "mount_type": "keyhole", "back_enable": true, "divider_enable": true,
+            "corner_enable": true, "marquee_enable": true, "labels_enable": true, "engrave_tool": "T5",
+            "slot2_enable": true, "slot2_setback": "20", "create_toolpaths": true,
         }))
         .unwrap();
         let p = frame::plan(&s);
-        assert!(draw_calls(&p) + model::MAX_CALLS + 60 < CALL_BUDGET, "{}", draw_calls(&p));
+        let v_bit = routing::DesignTool {
+            id: "id-t5".into(),
+            name: "60 deg V-bit".into(),
+            kind: "v_bit".into(),
+            diameter: 12.7,
+            angle_deg: 60.0,
+            numbers: vec![5],
+        };
+        let bits = routing::bits(&s, &[v_bit]).unwrap();
+        let (cuts, _) = routing::cuts(&s, &p, &frame::Fixes::default(), &bits);
+        // As the run counts them: draw_calls, then model::MAX_CALLS + 1 (the interference check),
+        // then 1 (the Job Setup) + 1 (the tool the run owns) + cuts.len() + 2.
+        let needed = draw_calls(&p) + model::MAX_CALLS + 1 + 1 + 1 + cuts.len() + 2;
+        assert!(needed < CALL_BUDGET, "{needed}");
     }
 }

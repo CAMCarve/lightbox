@@ -1,0 +1,21 @@
+{
+  "entry": "lightbox",
+  "description": "Through slots across box-joint fingers",
+  "params": {
+    "joint_type": "box",
+    "slot1_through": true,
+    "slot3_enable": true,
+    "slot3_through": true
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "overlaps": [],
+        "warnings": []
+      }
+    },
+    "model": {
+      "body_count": 10
+    }
+  }
+}

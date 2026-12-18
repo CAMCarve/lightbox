@@ -1,0 +1,29 @@
+{
+  "entry": "lightbox",
+  "description": "An LED strip's channel: cut as entered, shallower than it is wide, with no panel",
+  "design": "design-with-tools.sc",
+  "params": {
+    "slot2_enable": true,
+    "slot2_material": "none",
+    "slot2_width": "1/2 in",
+    "slot2_depth": "3/16 in",
+    "slot2_setback": "20 mm",
+    "create_toolpaths": true
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "overlaps": [],
+        "corrections": {
+          "suggested": [],
+          "approved": [],
+          "skipped": [],
+          "check": []
+        }
+      }
+    },
+    "model": {
+      "body_count": 9
+    }
+  }
+}

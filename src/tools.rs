@@ -235,7 +235,7 @@ pub fn fields(values: &Value, list: &Value, material: &Material, machine: &str) 
 }
 
 /// A hint within SolidCraft's limit, cut at a character boundary.
-fn cap(mut s: String) -> String {
+pub fn cap(mut s: String) -> String {
     if s.len() > HINT_MAX {
         let mut end = HINT_MAX - "…".len();
         while !s.is_char_boundary(end) {

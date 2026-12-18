@@ -1,0 +1,21 @@
+{
+  "entry": "lightbox",
+  "description": "Two slots through, with no corner relief: the frame still closes",
+  "params": {
+    "slot1_through": true,
+    "slot2_enable": true,
+    "slot2_through": true,
+    "corner_relief": false
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "overlaps": [],
+        "warnings": []
+      }
+    },
+    "model": {
+      "body_count": 10
+    }
+  }
+}
