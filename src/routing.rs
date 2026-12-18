@@ -254,9 +254,6 @@ fn pockets(s: &Spec, plan: &Plan, fixes: &Fixes) -> Vec<(Layer, String, f64)> {
     for (cut, name) in [(JointCut::Dado, "Joint Dado"), (JointCut::Rabbet, "Joint Rabbet")] {
         v.push((Layer::Joint(cut), format!("{PREFIX}{name}"), cut.depth(s)));
     }
-    if let Some(l) = &s.led {
-        v.push((Layer::Led, format!("{PREFIX}LED Dado"), l.d));
-    }
     v.push((Layer::Cable, format!("{PREFIX}Cable Hole"), s.t));
     if let Some(m) = &s.mount {
         v.push((Layer::Mount, format!("{PREFIX}Wall Mount"), if m.keyhole { m.depth } else { s.t }));
@@ -476,7 +473,7 @@ mod tests {
     #[test]
     fn add_ons_each_get_a_toolpath() {
         let n = names(json!({
-            "bit_diameter": "2", "led_enable": true, "led_place": "setback", "cable_enable": true, "mount_enable": true, "mount_type": "keyhole", "back_enable": true,
+            "bit_diameter": "2", "cable_enable": true, "mount_enable": true, "mount_type": "keyhole", "back_enable": true,
             "back_fastener": "magnets", "divider_enable": true, "marquee_enable": true, "labels_enable": true, "engrave_tool": "T5",
         }));
         let short: Vec<String> = n.iter().map(|n| n.split(" (").next().unwrap().to_string()).collect();
@@ -486,7 +483,6 @@ mod tests {
                 "LF - Slot 1",
                 "LF - Joint Dado",
                 "LF - Joint Rabbet",
-                "LF - LED Dado",
                 "LF - Cable Hole",
                 "LF - Wall Mount",
                 "LF - Back Fasteners",
@@ -496,7 +492,7 @@ mod tests {
                 "LF - Frame Piece Profile Cut"
             ]
         );
-        assert!(n[5].ends_with("(6.0 mm deep)") && n[6].ends_with("(5.0 mm deep)"), "keyholes and magnets are blind");
+        assert!(n[4].ends_with("(6.0 mm deep)") && n[5].ends_with("(5.0 mm deep)"), "keyholes and magnets are blind");
     }
 
     #[test]

@@ -1,7 +1,7 @@
 {
   "id": "lightbox",
   "name": "CAMCarve Lightbox Frame",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "min_host_version": "0.65.0",
   "description": "A lightbox frame's boards laid flat with their corner joints, panel slots and add-ons: sketches, a 3D model with the frame assembled, and toolpaths written into the design's routing job. A port of the Lightbox Frame Creator gadget.",
   "capabilities": [
@@ -421,7 +421,7 @@
             },
             "slot1_enable": {
               "title": "Slot 1",
-              "description": "A stopped dado in every board, holding a panel: it leaves the minimum web of wood at the board's ends, so it runs out to no end",
+              "description": "A groove in every board, holding a panel: stopped, it leaves the minimum web of wood at the board's ends; through, it runs out to both ends",
               "x-solidcraft-section": "Panel Slots",
               "type": "boolean",
               "default": true
@@ -476,9 +476,19 @@
                 "eq": true
               }
             },
+            "slot1_through": {
+              "title": "Slot 1 through",
+              "description": "Off: the groove stops the minimum web inside each board's ends (a stopped dado), so it runs out to no end. On: it runs out past both ends of the board, through any fingers or tongues in its band",
+              "type": "boolean",
+              "default": false,
+              "x-solidcraft-visible-when": {
+                "field": "slot1_enable",
+                "eq": true
+              }
+            },
             "slot2_enable": {
               "title": "Slot 2",
-              "description": "A stopped dado in every board, holding a panel: it leaves the minimum web of wood at the board's ends, so it runs out to no end",
+              "description": "A groove in every board, holding a panel: stopped, it leaves the minimum web of wood at the board's ends; through, it runs out to both ends",
               "type": "boolean",
               "default": false
             },
@@ -532,9 +542,19 @@
                 "eq": true
               }
             },
+            "slot2_through": {
+              "title": "Slot 2 through",
+              "description": "Off: the groove stops the minimum web inside each board's ends (a stopped dado), so it runs out to no end. On: it runs out past both ends of the board, through any fingers or tongues in its band",
+              "type": "boolean",
+              "default": false,
+              "x-solidcraft-visible-when": {
+                "field": "slot2_enable",
+                "eq": true
+              }
+            },
             "slot3_enable": {
               "title": "Slot 3",
-              "description": "A stopped dado in every board, holding a panel: it leaves the minimum web of wood at the board's ends, so it runs out to no end",
+              "description": "A groove in every board, holding a panel: stopped, it leaves the minimum web of wood at the board's ends; through, it runs out to both ends",
               "type": "boolean",
               "default": false
             },
@@ -588,9 +608,217 @@
                 "eq": true
               }
             },
+            "slot3_through": {
+              "title": "Slot 3 through",
+              "description": "Off: the groove stops the minimum web inside each board's ends (a stopped dado), so it runs out to no end. On: it runs out past both ends of the board, through any fingers or tongues in its band",
+              "type": "boolean",
+              "default": false,
+              "x-solidcraft-visible-when": {
+                "field": "slot3_enable",
+                "eq": true
+              }
+            },
+            "slot4_enable": {
+              "title": "Slot 4",
+              "description": "A groove in every board, holding a panel: stopped, it leaves the minimum web of wood at the board's ends; through, it runs out to both ends",
+              "type": "boolean",
+              "default": false
+            },
+            "slot4_material": {
+              "title": "Slot 4 material",
+              "description": "What the panel is: it names the slot's sketch and toolpath",
+              "type": "string",
+              "default": "acrylic",
+              "oneOf": [
+                {
+                  "const": "acrylic",
+                  "title": "Acrylic"
+                },
+                {
+                  "const": "plywood",
+                  "title": "Plywood"
+                }
+              ],
+              "x-solidcraft-visible-when": {
+                "field": "slot4_enable",
+                "eq": true
+              }
+            },
+            "slot4_width": {
+              "title": "Slot 4 width",
+              "description": "The panel's thickness plus its clearance: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "3 mm",
+              "x-solidcraft-visible-when": {
+                "field": "slot4_enable",
+                "eq": true
+              }
+            },
+            "slot4_depth": {
+              "title": "Slot 4 depth",
+              "description": "How deep the groove is cut: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "8 mm",
+              "x-solidcraft-visible-when": {
+                "field": "slot4_enable",
+                "eq": true
+              }
+            },
+            "slot4_setback": {
+              "title": "Slot 4 setback",
+              "description": "From the back face to the groove's near wall: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "45 mm",
+              "x-solidcraft-visible-when": {
+                "field": "slot4_enable",
+                "eq": true
+              }
+            },
+            "slot4_through": {
+              "title": "Slot 4 through",
+              "description": "Off: the groove stops the minimum web inside each board's ends (a stopped dado), so it runs out to no end. On: it runs out past both ends of the board, through any fingers or tongues in its band",
+              "type": "boolean",
+              "default": false,
+              "x-solidcraft-visible-when": {
+                "field": "slot4_enable",
+                "eq": true
+              }
+            },
+            "slot5_enable": {
+              "title": "Slot 5",
+              "description": "A groove in every board, holding a panel: stopped, it leaves the minimum web of wood at the board's ends; through, it runs out to both ends",
+              "type": "boolean",
+              "default": false
+            },
+            "slot5_material": {
+              "title": "Slot 5 material",
+              "description": "What the panel is: it names the slot's sketch and toolpath",
+              "type": "string",
+              "default": "acrylic",
+              "oneOf": [
+                {
+                  "const": "acrylic",
+                  "title": "Acrylic"
+                },
+                {
+                  "const": "plywood",
+                  "title": "Plywood"
+                }
+              ],
+              "x-solidcraft-visible-when": {
+                "field": "slot5_enable",
+                "eq": true
+              }
+            },
+            "slot5_width": {
+              "title": "Slot 5 width",
+              "description": "The panel's thickness plus its clearance: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "3 mm",
+              "x-solidcraft-visible-when": {
+                "field": "slot5_enable",
+                "eq": true
+              }
+            },
+            "slot5_depth": {
+              "title": "Slot 5 depth",
+              "description": "How deep the groove is cut: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "8 mm",
+              "x-solidcraft-visible-when": {
+                "field": "slot5_enable",
+                "eq": true
+              }
+            },
+            "slot5_setback": {
+              "title": "Slot 5 setback",
+              "description": "From the back face to the groove's near wall: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "60 mm",
+              "x-solidcraft-visible-when": {
+                "field": "slot5_enable",
+                "eq": true
+              }
+            },
+            "slot5_through": {
+              "title": "Slot 5 through",
+              "description": "Off: the groove stops the minimum web inside each board's ends (a stopped dado), so it runs out to no end. On: it runs out past both ends of the board, through any fingers or tongues in its band",
+              "type": "boolean",
+              "default": false,
+              "x-solidcraft-visible-when": {
+                "field": "slot5_enable",
+                "eq": true
+              }
+            },
+            "slot6_enable": {
+              "title": "Slot 6",
+              "description": "A groove in every board, holding a panel: stopped, it leaves the minimum web of wood at the board's ends; through, it runs out to both ends",
+              "type": "boolean",
+              "default": false
+            },
+            "slot6_material": {
+              "title": "Slot 6 material",
+              "description": "What the panel is: it names the slot's sketch and toolpath",
+              "type": "string",
+              "default": "acrylic",
+              "oneOf": [
+                {
+                  "const": "acrylic",
+                  "title": "Acrylic"
+                },
+                {
+                  "const": "plywood",
+                  "title": "Plywood"
+                }
+              ],
+              "x-solidcraft-visible-when": {
+                "field": "slot6_enable",
+                "eq": true
+              }
+            },
+            "slot6_width": {
+              "title": "Slot 6 width",
+              "description": "The panel's thickness plus its clearance: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "3 mm",
+              "x-solidcraft-visible-when": {
+                "field": "slot6_enable",
+                "eq": true
+              }
+            },
+            "slot6_depth": {
+              "title": "Slot 6 depth",
+              "description": "How deep the groove is cut: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "8 mm",
+              "x-solidcraft-visible-when": {
+                "field": "slot6_enable",
+                "eq": true
+              }
+            },
+            "slot6_setback": {
+              "title": "Slot 6 setback",
+              "description": "From the back face to the groove's near wall: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "75 mm",
+              "x-solidcraft-visible-when": {
+                "field": "slot6_enable",
+                "eq": true
+              }
+            },
+            "slot6_through": {
+              "title": "Slot 6 through",
+              "description": "Off: the groove stops the minimum web inside each board's ends (a stopped dado), so it runs out to no end. On: it runs out past both ends of the board, through any fingers or tongues in its band",
+              "type": "boolean",
+              "default": false,
+              "x-solidcraft-visible-when": {
+                "field": "slot6_enable",
+                "eq": true
+              }
+            },
             "panel_min_web": {
               "title": "Minimum web",
-              "description": "The least wood left between two slots, under a groove, or at a slot's stopped ends: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "description": "The least wood left between two slots, under a groove, or at a stopped slot's ends: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
               "type": "string",
               "default": "3 mm"
             },
@@ -612,135 +840,6 @@
               "description": "The layout's corner from the material's corner, up: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
               "type": "string",
               "default": "10 mm"
-            },
-            "led_enable": {
-              "title": "LED strip dado",
-              "description": "A dado in the inside face of all four boards, for an LED strip round the inside",
-              "x-solidcraft-section": "LED Lighting",
-              "type": "boolean",
-              "default": false
-            },
-            "led_width": {
-              "title": "Dado width",
-              "description": "The strip's width plus clearance: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
-              "type": "string",
-              "default": "1/2 in",
-              "x-solidcraft-visible-when": {
-                "field": "led_enable",
-                "eq": true
-              }
-            },
-            "led_depth": {
-              "title": "Dado depth",
-              "description": "How deep the dado is cut: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
-              "type": "string",
-              "default": "3/16 in",
-              "x-solidcraft-visible-when": {
-                "field": "led_enable",
-                "eq": true
-              }
-            },
-            "led_place": {
-              "title": "Position",
-              "description": "Where the dado runs across the boards' depth",
-              "type": "string",
-              "default": "slot",
-              "oneOf": [
-                {
-                  "const": "slot",
-                  "title": "Above a panel slot"
-                },
-                {
-                  "const": "setback",
-                  "title": "At a setback from the back face"
-                }
-              ],
-              "x-solidcraft-visible-when": {
-                "field": "led_enable",
-                "eq": true
-              }
-            },
-            "led_slot": {
-              "title": "Above",
-              "description": "The slot the dado goes in front of",
-              "type": "string",
-              "default": "back",
-              "oneOf": [
-                {
-                  "const": "back",
-                  "title": "The back plate (the plywood slot nearest the back)"
-                },
-                {
-                  "const": "1",
-                  "title": "Slot 1"
-                },
-                {
-                  "const": "2",
-                  "title": "Slot 2"
-                },
-                {
-                  "const": "3",
-                  "title": "Slot 3"
-                }
-              ],
-              "x-solidcraft-visible-when": {
-                "all": [
-                  {
-                    "field": "led_enable",
-                    "eq": true
-                  },
-                  {
-                    "field": "led_place",
-                    "eq": "slot"
-                  }
-                ]
-              }
-            },
-            "led_gap": {
-              "title": "Distance above the slot",
-              "description": "From where the slot starts (its back wall) to where the dado starts, towards the front: a 1/4 in back plate dado 1/4 in from the back puts the LED dado at 3/4 in: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
-              "type": "string",
-              "default": "1/2 in",
-              "x-solidcraft-visible-when": {
-                "all": [
-                  {
-                    "field": "led_enable",
-                    "eq": true
-                  },
-                  {
-                    "field": "led_place",
-                    "eq": "slot"
-                  }
-                ]
-              }
-            },
-            "led_setback": {
-              "title": "Setback",
-              "description": "From the back face to the dado's near wall: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
-              "type": "string",
-              "default": "11 mm",
-              "x-solidcraft-visible-when": {
-                "all": [
-                  {
-                    "field": "led_enable",
-                    "eq": true
-                  },
-                  {
-                    "field": "led_place",
-                    "eq": "setback"
-                  }
-                ]
-              }
-            },
-            "led_stopped": {
-              "title": "Stopped at both ends",
-              "description": "The dado runs only along the opening's edge, stopping at the inside corners where the mating boards cover its ends, so it shows on no outside face. Off: the full length of every board",
-              "type": "boolean",
-              "default": true,
-              "x-solidcraft-visible-when": {
-                "field": "led_enable",
-                "eq": true
-              }
             },
             "cable_enable": {
               "title": "Power cable pass-through",

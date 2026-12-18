@@ -1,7 +1,7 @@
 # CAMCarve Lightbox Frame
 
 A SolidCraft plugin that draws the boards of a lightbox frame laid flat on the sheet, with their
-corner joints, up to three panel slots and optional add-ons. It models them in 3D, both as cut
+corner joints, up to six panel slots and optional add-ons. It models them in 3D, both as cut
 and assembled, and writes the toolpaths into the design's routing job with its own routing
 commands, so each is a toolpath like one made from the app's own form: drawn, timed, and editable
 from the Routing tab.
@@ -24,9 +24,10 @@ deletes the last run's sketches, model and toolpaths first.
 
 - **Sketches** on the material's top (XY, Z 0), one for each kind of cut:
   - `LF_Outlines`: each board's profile, including its tongues or fingers.
-  - `LF_Slot1`–`LF_Slot3`: the panel slots.
+  - `LF_Slot1`–`LF_Slot6`: the panel slots — each a stopped dado, or running through the board's
+    ends.
   - `LF_JointDado`, `LF_JointRabbet`: the joint pockets.
-  - `LF_LEDDado`, `LF_CableHole`, `LF_WallMount`, `LF_BackFasteners`, `LF_DividerDado`,
+  - `LF_CableHole`, `LF_WallMount`, `LF_BackFasteners`, `LF_DividerDado`,
     `LF_MarqueeBulbs`: the add-ons.
   - `LF_PartLabels`: the board names, in the gadget's single-stroke font.
 - **A 3D model**:
@@ -85,6 +86,8 @@ deletes the last run's sketches, model and toolpaths first.
 - **Not ported:**
   - Saving and loading presets (SolidCraft keeps a dialog's last values).
   - The licence check.
+  - The LED strip channel: every panel slot can now run through — a full-length groove in the
+    board — so the channel is redundant and the feature is gone.
 - **Marquee face.** The marquee face is a board of its own, (iw + 2T) × (ih + 2T), cut from the
   sheet with the bulb holes through it. The gadget only drew the ring of holes.
 - **Joints.** The corner joints are fixed so that every joint closes when assembled. The run's
@@ -101,14 +104,6 @@ deletes the last run's sketches, model and toolpaths first.
     pocket. Corners can't be rounded with it, as with the box joint.
   - **Panel slots:** these run on through ends that reach the corner at full thickness: plain
     dado, box and half-lap.
-- **LED lighting.** The LED channel became an LED strip dado in the inside face of all four boards:
-  - size: 1/2" wide × 3/16" deep by default
-  - position: by default it starts 1/2" in front of where the back plate's dado starts (the back
-    plate is the plywood slot nearest the back). A 1/4" dado 1/4" from the back puts it at 3/4". You can also pick a slot, or give a setback from the back face as the gadget
-    did.
-  - stopped at both ends (on by default): it runs only along the opening's edge and stops at the
-    inside corners, where the mating boards cover its ends, so it shows on no outside face
-  - checks: it must fit in the frame's depth and leave the minimum web to every slot
 - **Dogbone corner relief** (on by default). A round bit can't cut a square inside corner, so
   each inside corner that a square part seats in gets a dogbone:
   - where: the roots of the fingers, laps and tongues, and the corners of the dado, mortise and
@@ -118,10 +113,10 @@ deletes the last run's sketches, model and toolpaths first.
   - size: from the end mill, either the design's routing tool or the form's bit
 
   Pocket edges on a board's edge or end run past it by the bit's radius plus 0.25 mm, so no
-  fillet of wood is left there either. This covers the open end of a dado, the ends of the panel
-  slots and the LED channel, and the back of a divider dado. The box joint needs fingers at least
-  2√2 × (bit radius + 0.1) wide. Any corner too tight for a dogbone is left as it is, and the
-  reply's warnings say so.
+  fillet of wood is left there either. This covers the open end of a dado, the panel slots' ends —
+  stopped, or running out past the board's ends — and the back of a divider dado. The box joint
+  needs fingers at least 2√2 × (bit radius + 0.1) wide. Any corner too tight for a dogbone is left
+  as it is, and the reply's warnings say so.
 
 ## Building
 

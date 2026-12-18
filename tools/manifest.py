@@ -96,35 +96,22 @@ check("corner_relief", S, "Dogbone corner relief", True,
       "A round bit can't cut a square inside corner. On: a dogbone (the bit's circle) in each inside corner a square part seats in, at the fingers' and tongues' roots and in the dado and mortise corners, and the pockets run past the board's edges, so the joints close. Sized from the end mill")
 
 S = "Panel Slots"
-for i, (on, mat, w, d, sb) in enumerate([(True, "acrylic", "3 mm", "8 mm", "5 mm"), (False, "plywood", "6 mm", "8 mm", "30 mm"), (False, "acrylic", "3 mm", "8 mm", "15 mm")], 1):
+for i, (on, mat, w, d, sb) in enumerate([(True, "acrylic", "3 mm", "8 mm", "5 mm"), (False, "plywood", "6 mm", "8 mm", "30 mm"), (False, "acrylic", "3 mm", "8 mm", "15 mm"),
+                                         (False, "acrylic", "3 mm", "8 mm", "45 mm"), (False, "acrylic", "3 mm", "8 mm", "60 mm"), (False, "acrylic", "3 mm", "8 mm", "75 mm")], 1):
     k = f"slot{i}_"
-    check(k + "enable", S, f"Slot {i}", on, "A stopped dado in every board, holding a panel: it leaves the minimum web of wood at the board's ends, so it runs out to no end")
+    check(k + "enable", S, f"Slot {i}", on, "A groove in every board, holding a panel: stopped, it leaves the minimum web of wood at the board's ends; through, it runs out to both ends")
     on_ = when(k + "enable", True)
     choice(k + "material", S, f"Slot {i} material", mat, [("acrylic", "Acrylic"), ("plywood", "Plywood")], "What the panel is: it names the slot's sketch and toolpath", **on_)
     length(k + "width", S, f"Slot {i} width", w, "The panel's thickness plus its clearance", **on_)
     length(k + "depth", S, f"Slot {i} depth", d, "How deep the groove is cut", **on_)
     length(k + "setback", S, f"Slot {i} setback", sb, "From the back face to the groove's near wall", **on_)
-length("panel_min_web", S, "Minimum web", "3 mm", "The least wood left between two slots, under a groove, or at a slot's stopped ends")
+    check(k + "through", S, f"Slot {i} through", False, "Off: the groove stops the minimum web inside each board's ends (a stopped dado), so it runs out to no end. On: it runs out past both ends of the board, through any fingers or tongues in its band", **on_)
+length("panel_min_web", S, "Minimum web", "3 mm", "The least wood left between two slots, under a groove, or at a stopped slot's ends")
 
 S = "Layout"
 length("piece_gap", S, "Gap between pieces", "10 mm", "Space between the boards on the sheet")
 length("origin_x", S, "Origin X", "10 mm", "The layout's corner from the material's corner, across")
 length("origin_y", S, "Origin Y", "10 mm", "The layout's corner from the material's corner, up")
-
-S = "LED Lighting"
-check("led_enable", S, "LED strip dado", False, "A dado in the inside face of all four boards, for an LED strip round the inside")
-on_ = when("led_enable", True)
-length("led_width", S, "Dado width", "1/2 in", "The strip's width plus clearance", **on_)
-length("led_depth", S, "Dado depth", "3/16 in", "How deep the dado is cut", **on_)
-choice("led_place", S, "Position", "slot", [("slot", "Above a panel slot"), ("setback", "At a setback from the back face")],
-       "Where the dado runs across the boards' depth", **on_)
-above = when_all(("led_enable", True), ("led_place", "slot"))
-choice("led_slot", S, "Above", "back", [("back", "The back plate (the plywood slot nearest the back)"), ("1", "Slot 1"), ("2", "Slot 2"), ("3", "Slot 3")],
-       "The slot the dado goes in front of", **above)
-length("led_gap", S, "Distance above the slot", "1/2 in", "From where the slot starts (its back wall) to where the dado starts, towards the front: a 1/4 in back plate dado 1/4 in from the back puts the LED dado at 3/4 in", **above)
-length("led_setback", S, "Setback", "11 mm", "From the back face to the dado's near wall", **when_all(("led_enable", True), ("led_place", "setback")))
-check("led_stopped", S, "Stopped at both ends", True,
-      "The dado runs only along the opening's edge, stopping at the inside corners where the mating boards cover its ends, so it shows on no outside face. Off: the full length of every board", **on_)
 
 S = "Cable Hole"
 check("cable_enable", S, "Power cable pass-through", False, "One round hole through a board for the power cable")
@@ -229,7 +216,7 @@ f("profile_finish_allowance", S, "Profile finishing allowance",
   **when_all(("create_toolpaths", True), ("rough_enable", True), ("rough_profile", True)))
 
 man = {
-    "id": "lightbox", "name": "CAMCarve Lightbox Frame", "version": "0.5.0", "min_host_version": "0.65.0",
+    "id": "lightbox", "name": "CAMCarve Lightbox Frame", "version": "0.6.0", "min_host_version": "0.65.0",
     "description": "A lightbox frame's boards laid flat with their corner joints, panel slots and add-ons: sketches, a 3D model with the frame assembled, and toolpaths written into the design's routing job. A port of the Lightbox Frame Creator gadget.",
     "capabilities": ["commands@0.2", "dialog@0.1"],
     "$defs": {"tool": {"type": "string", "default": "none", "x-solidcraft-choices": "hook"},

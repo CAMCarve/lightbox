@@ -1,6 +1,6 @@
 [package]
 name = "lightbox-plugin"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 description = "CAMCarve Lightbox Frame: the four boards of a lightbox frame, with interlocking corners and panel slots, drawn as sketches with routing toolpaths, for SolidCraft"
 publish = false

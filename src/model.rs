@@ -32,7 +32,6 @@ fn depth(s: &Spec, layer: Layer) -> Option<f64> {
         Layer::Marquee => s.t,
         Layer::Slot(i) => s.slots[i].d,
         Layer::Joint(c) => c.depth(s),
-        Layer::Led => s.led.as_ref()?.d,
         Layer::Cable => s.t,
         Layer::Mount => s.mount.as_ref().map(|m| if m.keyhole { m.depth } else { s.t })?,
         Layer::BackHoles => s.back.as_ref().map(|b| if b.magnets { b.magnet_depth } else { s.t })?,
@@ -139,7 +138,9 @@ pub fn panel_notches(s: &Spec) -> Vec<Vec<Notch>> {
         }
         let pockets: Vec<(f64, f64, f64, f64, f64)> = lp.iter().chain(rp.iter()).map(|p| (p.x, p.x + p.w, p.y, p.y + p.h, p.cut.depth(s))).collect();
         let boxes = clear_pockets(&boxes, &pockets);
-        for (k, sl) in s.slots.iter().enumerate().filter(|(_, sl)| sl.on) {
+        // A through slot's groove runs out past the board's ends: open ends, no wood left at them
+        // for a panel's corners to bite — its panel needs none.
+        for (k, sl) in s.slots.iter().enumerate().filter(|(_, sl)| sl.on && !sl.through) {
             let reach = sl.d - CLEAR;
             // The panel in the frame's own coordinates: the opening plus the reach each side.
             let (px, py) = (t - reach, t - reach);
@@ -460,8 +461,8 @@ pub fn steps(s: &Spec, plan: &Plan, bit: f64, notches: &[Vec<Notch>]) -> Vec<(St
 }
 
 /// The most host calls the model can make: the boards, every pocket sketch, the labels, four
-/// boards assembled and three panels — a bitten panel a sketch and an extrude, four calls.
-pub const MAX_CALLS: usize = 1 + 11 + 1 + 4 + 3 * 4;
+/// boards assembled and six panels — a bitten panel a sketch and an extrude, four calls.
+pub const MAX_CALLS: usize = 1 + 13 + 1 + 4 + 6 * 4;
 
 #[cfg(test)]
 mod tests {
@@ -587,6 +588,18 @@ mod tests {
         assert_eq!(got, [(0, 7.5, 0.0, 10.5, 7.5), (0, 304.5, 0.0, 307.5, 7.5), (2, 7.5, 207.5, 10.5, 215.0), (2, 304.5, 207.5, 307.5, 215.0),]);
         assert_eq!(ns[0].len(), 4, "the panel bitten at all four ends");
         assert!(ns[1..].iter().all(|v| v.is_empty()), "a slot that is off has no panel: {ns:?}");
+    }
+
+    #[test]
+    fn a_through_slots_panel_needs_no_bites() {
+        // The through slot's groove runs out past the board's ends: no wood is left at them for
+        // the panel's corners to bite, where the same joint's stopped slot is bitten at all four.
+        let ns = panel_notches(&spec(json!({"joint_type": "butt", "slot1_through": true})));
+        assert!(ns.iter().all(|v| v.is_empty()), "{ns:?}");
+        // The stopped slot beside it is bitten as before.
+        let ns = panel_notches(&spec(json!({"joint_type": "butt", "slot1_through": true, "slot2_enable": true})));
+        assert!(ns[0].is_empty(), "the through slot");
+        assert!(!ns[1].is_empty(), "slot 2's panel is bitten at its ends: {ns:?}");
     }
 
     #[test]

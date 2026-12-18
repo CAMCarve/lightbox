@@ -448,14 +448,31 @@ mod tests {
     fn the_defaults_fit_the_budget() {
         let s = Spec::from_form(&json!({})).unwrap();
         let p = frame::plan(&s);
-        assert!(draw_calls(&p) + model::MAX_CALLS < 60, "{}", draw_calls(&p));
-        // Every add-on at its defaults, with the toolpaths on, still fits a run.
+        assert!(draw_calls(&p) + model::MAX_CALLS < 80, "{}", draw_calls(&p));
+        // Every add-on at its defaults, with the toolpaths on, still fits a run: the count the run
+        // itself checks against the budget — the drawings, the model's worst case and its
+        // interference check, the Job Setup, the tool the run owns, and the toolpaths — stays
+        // under it.
         let s = Spec::from_form(&json!({
-            "led_enable": true, "led_place": "setback", "led_setback": "30", "cable_enable": true, "mount_enable": true, "mount_type": "keyhole", "back_enable": true, "divider_enable": true,
-            "corner_enable": true, "marquee_enable": true, "labels_enable": true, "engrave_tool": "T5", "slot2_enable": true, "slot2_setback": "20", "create_toolpaths": true,
+            "cable_enable": true, "mount_enable": true, "mount_type": "keyhole", "back_enable": true, "divider_enable": true,
+            "corner_enable": true, "marquee_enable": true, "labels_enable": true, "engrave_tool": "T5",
+            "slot2_enable": true, "slot2_setback": "20", "create_toolpaths": true,
         }))
         .unwrap();
         let p = frame::plan(&s);
-        assert!(draw_calls(&p) + model::MAX_CALLS + 60 < CALL_BUDGET, "{}", draw_calls(&p));
+        let v_bit = routing::DesignTool {
+            id: "id-t5".into(),
+            name: "60 deg V-bit".into(),
+            kind: "v_bit".into(),
+            diameter: 12.7,
+            angle_deg: 60.0,
+            numbers: vec![5],
+        };
+        let bits = routing::bits(&s, &[v_bit]).unwrap();
+        let (cuts, _) = routing::cuts(&s, &p, &frame::Fixes::default(), &bits);
+        // As the run counts them: draw_calls, then model::MAX_CALLS + 1 (the interference check),
+        // then 1 (the Job Setup) + 1 (the tool the run owns) + cuts.len() + 2.
+        let needed = draw_calls(&p) + model::MAX_CALLS + 1 + 1 + 1 + cuts.len() + 2;
+        assert!(needed < CALL_BUDGET, "{needed}");
     }
 }

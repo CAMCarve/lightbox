@@ -87,53 +87,14 @@ pub struct Slot {
     pub w: f64,
     pub d: f64,
     pub sb: f64,
+    /// Through: the groove runs out past both ends of the board, through any fingers or tongues
+    /// in its band. Else stopped: it leaves the minimum web of wood at the board's ends.
+    pub through: bool,
 }
 
 impl Slot {
     pub fn material(&self) -> &'static str {
         if self.plywood { "Plywood" } else { "Acrylic" }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct Led {
-    pub w: f64,
-    pub d: f64,
-    pub at: LedAt,
-    /// Stopped at both ends: only along the opening's edge, from inside corner to inside corner,
-    /// so it shows on no outside face. Else the full length of every board, as the gadget's.
-    pub stopped: bool,
-}
-
-/// Where the LED dado runs across the boards' depth.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum LedAt {
-    /// Its near wall this far from the back face.
-    Setback(f64),
-    /// Starting this far in front of where a slot starts (its back wall, its setback): slot
-    /// `slot`, or None for the back plate's (the plywood slot nearest the back).
-    AboveSlot { slot: Option<usize>, gap: f64 },
-}
-
-impl Led {
-    /// The slot it goes above, if it goes above one: None when there's no back plate to find.
-    pub fn slot(&self, slots: &[Slot; 3]) -> Option<usize> {
-        match self.at {
-            LedAt::Setback(_) => None,
-            LedAt::AboveSlot { slot: Some(k), .. } => Some(k),
-            LedAt::AboveSlot { slot: None, .. } => {
-                (0..3).filter(|&k| slots[k].on && slots[k].plywood).min_by(|&a, &b| slots[a].sb.total_cmp(&slots[b].sb))
-            }
-        }
-    }
-
-    /// Its near wall's distance from the back face, with the slots as they are cut.
-    pub fn sb(&self, slots: &[Slot; 3]) -> f64 {
-        match (self.at, self.slot(slots)) {
-            (LedAt::Setback(sb), _) => sb,
-            (LedAt::AboveSlot { gap, .. }, Some(k)) => slots[k].sb + gap,
-            (LedAt::AboveSlot { gap, .. }, None) => gap,
-        }
     }
 }
 
@@ -239,12 +200,11 @@ pub struct Spec {
     pub stop: f64,
     pub tw: f64,
     pub nf: u32,
-    pub slots: [Slot; 3],
+    pub slots: [Slot; 6],
     pub min_web: f64,
     pub gap: f64,
     pub ox: f64,
     pub oy: f64,
-    pub led: Option<Led>,
     pub cable: Option<Cable>,
     pub mount: Option<Mount>,
     pub back: Option<Back>,
@@ -446,6 +406,7 @@ impl Spec {
                 w: len(&f("width"), w)?,
                 d: len(&f("depth"), d)?,
                 sb: len(&f("setback"), sb)?,
+                through: flag(p, &f("through"), false)?,
             })
         };
         let which = |board: &str, which: &str| -> Result<Which, PluginError> {
@@ -453,20 +414,6 @@ impl Spec {
                 receiving: one_of(p, board, "receiving", &["receiving", "inserting"])? == "receiving",
                 second: one_of(p, which, "first", &["first", "second"])? == "second",
             })
-        };
-        let led = if flag(p, "led_enable", false)? {
-            let at = if one_of(p, "led_place", "slot", &["slot", "setback"])? == "slot" {
-                let slot = match one_of(p, "led_slot", "back", &["back", "1", "2", "3"])?.as_str() {
-                    "back" => None,
-                    k => Some(k.parse::<usize>().unwrap_or(1) - 1),
-                };
-                LedAt::AboveSlot { slot, gap: len("led_gap", 12.7)? }
-            } else {
-                LedAt::Setback(len("led_setback", 11.0)?)
-            };
-            Some(Led { w: len("led_width", 12.7)?, d: len("led_depth", 4.7625)?, at, stopped: flag(p, "led_stopped", true)? })
-        } else {
-            None
         };
         let cable = if flag(p, "cable_enable", false)? {
             Some(Cable {
@@ -555,12 +502,18 @@ impl Spec {
             stop: len("blind_stop", 8.0)?,
             tw: len("tenon_width", 20.0)?,
             nf: count(p, "finger_count", 5.0)?,
-            slots: [slot(1, true, false, 3.0, 8.0, 5.0)?, slot(2, false, true, 6.0, 8.0, 30.0)?, slot(3, false, false, 3.0, 8.0, 15.0)?],
+            slots: [
+                slot(1, true, false, 3.0, 8.0, 5.0)?,
+                slot(2, false, true, 6.0, 8.0, 30.0)?,
+                slot(3, false, false, 3.0, 8.0, 15.0)?,
+                slot(4, false, false, 3.0, 8.0, 45.0)?,
+                slot(5, false, false, 3.0, 8.0, 60.0)?,
+                slot(6, false, false, 3.0, 8.0, 75.0)?,
+            ],
             min_web: len("panel_min_web", 3.0)?,
             gap: len("piece_gap", 10.0)?,
             ox: len("origin_x", 10.0)?,
             oy: len("origin_y", 10.0)?,
-            led,
             cable,
             mount,
             back,
@@ -675,13 +628,27 @@ impl Spec {
             if sl.sb < 0.0 || sl.sb + sl.w > s.d {
                 return Err(bad(&format!("slot{n}_setback"), format!("Slot {n}: setback + width must fit in the frame depth ({})", u(s.d))));
             }
+            // A through slot's groove runs the board's whole length: at the material's thickness
+            // or deeper it would cut the board in two, no board left. A stopped slot keeps its
+            // end webs even when its groove is too deep, so only through slots are refused here.
+            if sl.through && sl.d >= s.t {
+                return Err(bad(
+                    &format!("slot{n}_depth"),
+                    format!(
+                        "Slot {n}: a through slot runs the board's whole length, so at {} deep it would cut the board in two: reduce its depth to less than the material thickness ({})",
+                        u(sl.d),
+                        u(s.t)
+                    ),
+                ));
+            }
         }
         if s.min_web < 0.0 {
             return Err(bad("panel_min_web", "Minimum web thickness can't be negative"));
         }
-        // The slots are stopped dados: each leaves the minimum web at the board's ends, so every
-        // board must run further than twice the web along its slots' run, ends included.
-        if s.slots.iter().any(|sl| sl.on) {
+        // The stopped slots are stopped dados: each leaves the minimum web at the board's ends, so
+        // every board must run further than twice the web along their run, ends included. A
+        // through slot needs no web at its ends — it runs out past them.
+        if s.slots.iter().any(|sl| sl.on && !sl.through) {
             let (l_recv, l_ins) = self.lengths();
             for (l, receiving) in [(l_recv, true), (l_ins, false)] {
                 let (lb, _) = end(self, l, receiving, true);
@@ -699,8 +666,8 @@ impl Spec {
                 }
             }
         }
-        for i in 0..3 {
-            for j in i + 1..3 {
+        for i in 0..6 {
+            for j in i + 1..6 {
                 let (a, b) = (&s.slots[i], &s.slots[j]);
                 if !(a.on && b.on) {
                     continue;
@@ -755,55 +722,6 @@ impl Spec {
         // The add-ons, each checked only when it is on.
         let (l_recv, l_ins) = s.lengths();
         let board_len = |w: Which| if w.receiving { l_recv } else { l_ins };
-        if let Some(l) = &s.led {
-            if l.w <= 0.0 || l.d <= 0.0 {
-                return Err(bad("led_width", "LED dado: the width and depth must be more than 0"));
-            }
-            if l.d >= s.t {
-                return Err(bad("led_depth", "LED dado: the depth must be less than the material thickness"));
-            }
-            let field = match l.at {
-                LedAt::Setback(_) => "led_setback",
-                LedAt::AboveSlot { slot, gap } => {
-                    match (slot, l.slot(&s.slots)) {
-                        (None, None) => {
-                            return Err(bad(
-                                "led_slot",
-                                "LED dado: no panel slot holds a plywood back plate. Turn on a Plywood slot for it, or pick the slot the dado goes above",
-                            ));
-                        }
-                        (Some(k), _) if !s.slots[k].on => {
-                            return Err(bad(
-                                "led_slot",
-                                format!("LED dado: slot {} is off: turn it on, or pick the slot the dado goes above", k + 1),
-                            ));
-                        }
-                        _ => {}
-                    }
-                    if gap <= 0.0 {
-                        return Err(bad("led_gap", "LED dado: the distance above the slot must be more than 0"));
-                    }
-                    "led_gap"
-                }
-            };
-            let sb = l.sb(&s.slots);
-            if sb < 0.0 || sb + l.w > s.d {
-                return Err(bad(
-                    field,
-                    format!("LED dado: it would run from {} to {} from the back, past the frame depth ({})", u(sb), u(sb + l.w), u(s.d)),
-                ));
-            }
-            // It shares the inside face with the slots: keep the minimum web between them.
-            for (k, sl) in s.slots.iter().enumerate().filter(|(_, sl)| sl.on) {
-                let web = (sl.sb - (sb + l.w)).max(sb - (sl.sb + sl.w));
-                if web < s.min_web {
-                    return Err(bad(
-                        field,
-                        format!("LED dado: it leaves {} of wood to slot {}, less than the minimum web ({})", u(web.max(0.0)), k + 1, u(s.min_web)),
-                    ));
-                }
-            }
-        }
         if let Some(c) = &s.cable {
             if c.dia <= 0.0 {
                 return Err(bad("cable_dia", "Cable hole: the diameter must be more than 0"));
@@ -1106,7 +1024,7 @@ pub struct Fixes {
     pub applied: Vec<String>,
     pub skipped: Vec<String>,
     pub kept: Vec<String>,
-    pub skip_slot: [bool; 3],
+    pub skip_slot: [bool; 6],
     pub drop_profile_rough: bool,
 }
 
@@ -1125,7 +1043,7 @@ pub fn auto_correct(s: &mut Spec, bit: f64, rough: Option<f64>) -> Fixes {
     let up = |v: f64| (v / unit * m - 1e-9).ceil() / m * unit;
     let down = |v: f64| (v / unit * m + 1e-9).floor() / m * unit;
     let fix = s.cutting.auto_correct;
-    for i in 0..3 {
+    for i in 0..6 {
         if !s.slots[i].on {
             continue;
         }
@@ -1428,7 +1346,6 @@ pub enum Layer {
     Outlines,
     Slot(usize),
     Joint(JointCut),
-    Led,
     Cable,
     Mount,
     BackHoles,
@@ -1445,7 +1362,6 @@ impl Layer {
             Layer::Slot(i) => format!("LF_Slot{}", i + 1),
             Layer::Joint(JointCut::Dado) => "LF_JointDado".into(),
             Layer::Joint(JointCut::Rabbet) => "LF_JointRabbet".into(),
-            Layer::Led => "LF_LEDDado".into(),
             Layer::Cable => "LF_CableHole".into(),
             Layer::Mount => "LF_WallMount".into(),
             Layer::BackHoles => "LF_BackFasteners".into(),
@@ -1507,9 +1423,9 @@ pub fn plan(s: &Spec) -> Plan {
     let past = relief.map_or(0.0, |(_, p)| p);
     let mut unrelieved = 0;
     let mut outlines = Vec::new();
-    let mut slots: [Vec<Shape>; 3] = Default::default();
+    let mut slots: [Vec<Shape>; 6] = Default::default();
     let mut joints: [Vec<Shape>; 2] = Default::default();
-    let (mut led, mut cable, mut mount, mut holes, mut dados, mut marquee, mut labels) = (vec![], vec![], vec![], vec![], vec![], vec![], vec![]);
+    let (mut cable, mut mount, mut holes, mut dados, mut marquee, mut labels) = (vec![], vec![], vec![], vec![], vec![], vec![]);
     let mut boards = Vec::new();
     let mut max = [s.ox, s.oy];
     let names = board_names(s);
@@ -1540,25 +1456,17 @@ pub fn plan(s: &Spec) -> Plan {
             Some((chamfer, size)) if receiving => rounded_rect(base[0], base[1], l, d, size, chamfer),
             _ => relieved_outline(base, &lb, &rb, relief, &mut unrelieved),
         });
-        // The panel slots are stopped dados: each stops the minimum web of wood short of the
-        // board's ends — its tongues and fingers included — so no slot ever runs through to a
-        // workpiece's end.
-        let from = lb.iter().map(|b| b.x).fold(0.0, f64::min) + s.min_web;
-        let to = rb.iter().map(|b| b.x).fold(l, f64::max) - s.min_web;
+        // The panel slots: a stopped one is a stopped dado, stopping the minimum web of wood
+        // short of the board's ends — its tongues and fingers included — so it never runs through
+        // to a workpiece's end. A through one runs out past both ends, the relief's overrun
+        // included, cutting through whatever lies in its band.
         for (k, sl) in s.slots.iter().enumerate().filter(|(_, sl)| sl.on) {
-            slots[k].push(rect(base[0] + from, base[1] + sl.sb, to - from, sl.w));
-        }
-        if let Some(v) = &s.led {
-            let sb = v.sb(&s.slots);
-            if v.stopped {
-                // Along the opening's edge only: from inside corner to inside corner, where the
-                // mating boards' inside faces cover its ends.
-                let between = if receiving == s.recv_top_bottom { s.iw } else { s.ih };
-                let start = t - (between + 2.0 * t - l) / 2.0;
-                led.push(rect(base[0] + start, base[1] + sb, between, v.w));
+            let (from, to) = if sl.through {
+                (lb.iter().map(|b| b.x).fold(0.0, f64::min) - past, rb.iter().map(|b| b.x).fold(l, f64::max) + past)
             } else {
-                led.push(rect(base[0] - past, base[1] + sb, l + 2.0 * past, v.w));
-            }
+                (lb.iter().map(|b| b.x).fold(0.0, f64::min) + s.min_web, rb.iter().map(|b| b.x).fold(l, f64::max) - s.min_web)
+            };
+            slots[k].push(rect(base[0] + from, base[1] + sl.sb, to - from, sl.w));
         }
         if let Some(c) = s.cable.as_ref().filter(|c| c.board.index() == i) {
             cable.push(Shape::Circle { c: [base[0] + c.along, base[1] + c.depth_pos], r: c.dia / 2.0 });
@@ -1646,7 +1554,6 @@ pub fn plan(s: &Spec) -> Plan {
     layers.extend(slots.into_iter().enumerate().map(|(i, v)| (Layer::Slot(i), v)));
     layers.extend([JointCut::Dado, JointCut::Rabbet].into_iter().zip(joints).map(|(c, v)| (Layer::Joint(c), v)));
     layers.extend([
-        (Layer::Led, led),
         (Layer::Cable, cable),
         (Layer::Mount, mount),
         (Layer::BackHoles, holes),
@@ -1738,18 +1645,6 @@ pub fn report(s: &Spec, plan: &Plan, notches: &[Vec<Notch>]) -> Value {
     });
     if !term.is_empty() {
         out["joint_ends"] = json!(term);
-    }
-    if let Some(l) = &s.led {
-        let sb = l.sb(&s.slots);
-        let place = match l.at {
-            LedAt::Setback(_) => format!("{} from the back face", u(sb)),
-            LedAt::AboveSlot { gap, .. } => {
-                let k = l.slot(&s.slots).unwrap_or(0);
-                format!("starting {} above where slot {} ({}) starts, {} from the back face", u(gap), k + 1, s.slots[k].material(), u(sb))
-            }
-        };
-        let ends = if l.stopped { "stopped at the inside corners on both ends" } else { "the full length of every board" };
-        out["led"] = json!(format!("{} wide × {} deep on the inside face of all four boards, {place}, {ends}", u(l.w), u(l.d)));
     }
     if s.cutlist {
         let size = |a: f64, b: f64, c: f64| format!("{} × {} × {}", trim_len(a, s.inches), trim_len(b, s.inches), u(c));
@@ -1861,7 +1756,13 @@ mod tests {
     fn the_defaults_are_the_gadgets() {
         let s = spec(json!({}));
         assert_eq!((s.iw, s.ih, s.d, s.t, s.joint, s.recv_top_bottom), (300.0, 200.0, 50.0, 18.0, Joint::TdHalf, false));
-        assert!(s.slots[0].on && !s.slots[1].on && !s.slots[2].on);
+        assert!(s.slots[0].on && !s.slots[1].on && !s.slots[2].on && !s.slots[3].on && !s.slots[4].on && !s.slots[5].on);
+        // Slots 4 to 6: off, acrylic, 3 wide, 8 deep, their setbacks spread out, and stopped.
+        for (k, sb) in [(3, 45.0), (4, 60.0), (5, 75.0)] {
+            let sl = &s.slots[k];
+            assert!(!sl.on && !sl.plywood && !sl.through && (sl.w, sl.d, sl.sb) == (3.0, 8.0, sb), "slot {}", k + 1);
+        }
+        assert!(s.slots.iter().all(|sl| !sl.through), "every slot starts stopped");
         assert!(!s.toolpaths && s.model);
         // Sides receive: 200 + 2 × 18 long; the top and bottom fit between, 300.
         assert_eq!(s.lengths(), (236.0, 300.0));
@@ -1962,83 +1863,6 @@ mod tests {
     }
 
     #[test]
-    fn the_led_dado_sits_above_the_back_plate_stopped_at_the_inside_corners() {
-        // A back plate in slot 2 (plywood, 6 wide, 5 from the back); the acrylic in slot 1 at 40.
-        let base = json!({
-            "led_enable": true, "slot1_setback": "40", "slot2_enable": true, "slot2_setback": "5",
-            "joint_type": "td_half", "corner_relief": false,
-        });
-        let s = spec(base.clone());
-        let l = s.led.as_ref().unwrap();
-        assert_eq!((l.w, l.d, l.stopped), (12.7, 4.7625, true), "1/2 in by 3/16 in, stopped");
-        assert_eq!(l.slot(&s.slots), Some(1), "the plywood slot is the back plate");
-        assert!((l.sb(&s.slots) - (5.0 + 12.7)).abs() < 1e-9, "starting 1/2 in above where the back plate's dado starts");
-        let p = plan(&s);
-        let led = p.shapes(Layer::Led);
-        assert_eq!(led.len(), 4);
-        // The sides receive: 200 + 2 × 18 long, the dado only along the 200 between the corners.
-        assert_eq!(led[0], rect(19.0 + 18.0, 10.0 + 17.7, 200.0, 12.7));
-        // The top and bottom fit between: the dado their whole 300, stopping at their ends,
-        // short of the tongues.
-        assert_eq!(led[2], rect(19.0, 130.0 + 17.7, 300.0, 12.7));
-        // Every joint: the dado on each board lies over the opening's edge, never at an end.
-        for (_, key, ..) in JOINTS {
-            let mut b = base.clone();
-            b["joint_type"] = json!(key);
-            let s = spec(b);
-            let p = plan(&s);
-            for (k, board) in p.boards.iter().enumerate().take(4) {
-                let (lo, hi) = p.shapes(Layer::Led)[k].bbox();
-                let between = if (k < 2) == s.recv_top_bottom { s.iw } else { s.ih };
-                assert!((hi[0] - lo[0] - between).abs() < 1e-9, "{key}");
-                let (olo, ohi) = p.shapes(Layer::Outlines)[k].bbox();
-                // Short of the board's ends; with a butt joint the inserting boards' ends are the
-                // inside corners, pressed to the receiving boards' faces, so it may reach them.
-                let butt_insert = s.joint == Joint::Butt && k >= 2;
-                let margin = if butt_insert { -1e-9 } else { 1.0 };
-                assert!(lo[0] >= olo[0] + margin && hi[0] <= ohi[0] - margin, "{key}: {} stops short of its ends", board.name);
-            }
-        }
-        // Not stopped: the full length, as the gadget's channel.
-        let mut b = base.clone();
-        b["led_stopped"] = json!(false);
-        let s = spec(b);
-        assert_eq!(plan(&s).shapes(Layer::Led)[0].bbox().1[0], 19.0 + 236.0, "the full length");
-        let r = report(&spec(base.clone()), &plan(&spec(base.clone())), &[]);
-        assert_eq!(
-            r["led"],
-            "12.7 mm wide × 4.76 mm deep on the inside face of all four boards, starting 12.7 mm above where slot 2 (Plywood) starts, 17.7 mm from the back face, stopped at the inside corners on both ends"
-        );
-    }
-
-    #[test]
-    fn the_led_dado_needs_its_slot_and_room() {
-        let err = |p: Value| match Spec::from_form(&p) {
-            Err(PluginError::InvalidInput(f)) => f.field,
-            other => panic!("{other:?}"),
-        };
-        // No plywood slot: no back plate to find.
-        assert_eq!(err(json!({"led_enable": true})), "led_slot");
-        // A slot picked that's off.
-        assert_eq!(err(json!({"led_enable": true, "led_slot": "3"})), "led_slot");
-        // Too near the front: slot 2 at 30, the dado from 42.7 to 55.4 in a 50 deep frame.
-        assert_eq!(err(json!({"led_enable": true, "slot2_enable": true})), "led_gap");
-        // Onto the back plate's own dado: 1/8 in above where a 1/4 in slot starts.
-        assert_eq!(
-            err(json!({"led_enable": true, "slot2_enable": true, "slot2_setback": "5", "slot1_setback": "40", "led_gap": "3.175"})),
-            "led_gap"
-        );
-        // Crowding another slot.
-        assert_eq!(err(json!({"led_enable": true, "slot2_enable": true, "slot2_setback": "5", "slot1_setback": "25"})), "led_gap");
-        // In inches, as asked: 1/2 by 3/16, 1/2 above.
-        let s = spec(
-            json!({"units": "in", "led_enable": true, "led_slot": "1", "inner_width": "12", "inner_height": "16", "frame_depth": "3", "mat_thickness": "3/4"}),
-        );
-        let l = s.led.unwrap();
-        assert_eq!((l.w, l.d), (12.7, 4.7625));
-    }
-
-    #[test]
     fn box_joint_fingers_alternate() {
         let s = spec(json!({"joint_type": "box", "finger_count": "2", "corner_relief": false}));
         let p = plan(&s);
@@ -2072,6 +1896,50 @@ mod tests {
         // A board too short to stop the slot at both ends: a form error on the minimum web.
         assert_eq!(field(Spec::from_form(&json!({"inner_width": "40", "inner_height": "40", "panel_min_web": "30"}))), "panel_min_web");
         assert!(Spec::from_form(&json!({"inner_width": "40", "inner_height": "40", "panel_min_web": "25"})).is_ok());
+    }
+
+    #[test]
+    fn a_through_slot_runs_out_past_the_ends() {
+        // The default frame, slot 1 turned through: the groove runs from past the leftmost end
+        // geometry to beyond the rightmost — the tongues' tips included — by the relief's overrun
+        // (the bit's radius plus a quarter), so it cuts through whatever lies in its band.
+        let s = spec(json!({"slot1_through": true}));
+        assert!(s.slots[0].through);
+        let p = plan(&s);
+        // The sides receive: plain ends, the groove 1.75 past each.
+        assert_eq!(p.shapes(Layer::Slot(0))[0], rect(19.0 - 1.75, 15.0, 236.0 + 3.5, 3.0));
+        // The top and bottom carry tongues 9 out at each end: the groove past their tips too.
+        assert_eq!(p.shapes(Layer::Slot(0))[2], rect(19.0 - 10.75, 135.0, 300.0 + 21.5, 3.0));
+        // Relief off: no overrun, the groove reaching exactly the ends' geometry.
+        let s = spec(json!({"slot1_through": true, "corner_relief": false}));
+        let p = plan(&s);
+        assert_eq!(p.shapes(Layer::Slot(0))[0], rect(19.0, 15.0, 236.0, 3.0));
+        assert_eq!(p.shapes(Layer::Slot(0))[2], rect(10.0, 135.0, 318.0, 3.0), "to the tongue tips");
+        // The box joint's fingers, 18 out at each end: the groove through them.
+        let s = spec(json!({"joint_type": "box", "finger_count": "2", "corner_relief": false, "slot1_through": true}));
+        let p = plan(&s);
+        assert_eq!(p.shapes(Layer::Slot(0))[2], rect(28.0 - 18.0, 135.0, 300.0 + 36.0, 3.0));
+        // A stopped slot beside a through one is untouched by it.
+        let s = spec(json!({"slot1_through": true, "slot2_enable": true, "corner_relief": false}));
+        let p = plan(&s);
+        assert_eq!(p.shapes(Layer::Slot(1))[0], rect(19.0 + 3.0, 40.0, 230.0, 6.0), "slot 2 still stopped");
+    }
+
+    #[test]
+    fn the_through_slots_checks() {
+        let err = |p: Value| field(Spec::from_form(&p));
+        // A through slot at the material's thickness would cut the board in two: refused; just
+        // under it, cut.
+        assert_eq!(err(json!({"slot1_through": true, "mat_thickness": "10", "slot1_depth": "10"})), "slot1_depth");
+        assert!(Spec::from_form(&json!({"slot1_through": true, "mat_thickness": "10", "slot1_depth": "9.5"})).is_ok());
+        // A stopped slot of the same depth is not refused here: its end webs hold the board.
+        assert!(Spec::from_form(&json!({"mat_thickness": "10", "slot1_depth": "10"})).is_ok());
+        // A through slot needs no web at the board's ends: the stopped-length check passes.
+        assert!(Spec::from_form(&json!({"inner_width": "40", "inner_height": "40", "panel_min_web": "30", "slot1_through": true})).is_ok());
+        // The pairwise overlap check runs across all six slots.
+        assert_eq!(err(json!({"slot4_enable": true, "slot5_enable": true, "slot4_setback": "45", "slot5_setback": "46"})), "slot5_setback");
+        // Their default setbacks are spread clear of each other in a deep enough frame.
+        assert!(Spec::from_form(&json!({"frame_depth": "80", "slot4_enable": true, "slot5_enable": true, "slot6_enable": true})).is_ok());
     }
 
     #[test]
@@ -2186,13 +2054,12 @@ mod tests {
     #[test]
     fn add_ons_draw_where_the_gadget_does() {
         let s = spec(json!({
-            "led_enable": true, "led_place": "setback", "cable_enable": true, "cable_board": "inserting", "cable_which": "second",
+            "cable_enable": true, "cable_board": "inserting", "cable_which": "second",
             "mount_enable": true, "mount_type": "keyhole", "back_enable": true, "back_fastener": "screws", "back_per_side": "3",
             "divider_enable": true, "divider_count": "2", "corner_enable": true, "marquee_enable": true, "labels_enable": true,
             "sheet_enable": true,
         }));
         let p = plan(&s);
-        assert_eq!(p.shapes(Layer::Led).len(), 4);
         // The cable hole: the fourth board (Bottom), 30 along, 25 up.
         assert_eq!(p.shapes(Layer::Cable), [Shape::Circle { c: [19.0 + 30.0, 10.0 + 180.0 + 25.0], r: 4.0 }]);
         assert_eq!(p.shapes(Layer::Mount).len(), 2);
