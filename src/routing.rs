@@ -141,6 +141,17 @@ pub struct Bits {
     pub engrave: Option<String>,
 }
 
+impl Bits {
+    /// The tools' names: a picked one's, else the run's own.
+    pub fn names(&self) -> Vec<String> {
+        let own = |tool: &Option<String>, own: &str| tool.clone().unwrap_or_else(|| own.to_string());
+        let mut out = vec![own(&self.finish.0, FINISH_TOOL)];
+        out.extend(self.rough.as_ref().map(|(tool, _)| own(tool, ROUGH_TOOL)));
+        out.extend(self.engrave.clone());
+        out
+    }
+}
+
 pub fn bits(s: &Spec, tools: &[DesignTool]) -> Result<Bits, PluginError> {
     let c = &s.cutting;
     let finish = picked(tools, &c.tool, "finish_tool")?;

@@ -1,0 +1,15 @@
+{
+  "entry": "lightbox",
+  "description": "The Material field left alone: the toolpaths are cut in the job's own material",
+  "design": "design-held-job.sc",
+  "params": {
+    "create_toolpaths": true
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "material": "MDF"
+      }
+    }
+  }
+}
