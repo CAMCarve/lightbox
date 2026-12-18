@@ -66,6 +66,11 @@ JOINTS = [
 BOARDS = [("receiving", "Receiving (full-span)"), ("inserting", "Inserting (between)")]
 WHICH = [("first", "First"), ("second", "Second")]
 
+S = "Cutting Tool"
+f("finish_tool", S, "End mill", "The end mill that cuts every pocket and the profile, from the design's routing tools (the ones the Routing tab holds): only the tools that can cut it are offered, and the line under the field shows the picked tool's size, speeds and feeds the design holds for it. Defaults to the design's 1/8\" end mill. None: the diameter set below", **{"$ref": "#/$defs/tool"})
+f("engrave_tool", S, "Engraving tool", "The tool the part labels are engraved with, from the design's routing tools: V-bits, ball noses and tapered ball noses are offered, and the line under the field shows the picked tool's size, speeds and feeds the design holds for it. Required with the labels on: the labels' toolpath must name an engraving tool", **{"$ref": "#/$defs/tool", "x-solidcraft-section": S, **when("labels_enable", True)})
+f("material", S, "Material", "The material the job is cut from, out of Routing's material database. Starts on the job's; picking another changes the job's, for every toolpath in the design, and the reply names the others it affects. The line under the field says which bits have no cutting data for it: G-code export refuses their toolpaths until the Tool Database has some", **{"$ref": "#/$defs/material", "x-solidcraft-section": S, **when("create_toolpaths", True)})
+
 S = "Frame"
 choice("units", S, "Units", "mm", [("mm", "Millimetres"), ("in", "Inches")], "Units for the sizes below: a plain number is in these; a written unit (19 mm, 3/4 in) always wins")
 choice("starter", S, "Starter size", "custom", [("custom", "Custom: the sizes below")] + STARTERS,
@@ -208,7 +213,6 @@ def tool(key, title, what):
     f(key, S, title, f"{what} from the design's routing tools (the ones the Routing tab holds): only the tools that can cut it are offered, and the line under the field shows the picked tool's size, speeds and feeds the design holds for it. None: the diameter set below", **{"$ref": "#/$defs/tool", **tp})
 
 
-tool("finish_tool", "End mill", "The end mill that cuts every pocket and the profile")
 length("bit_diameter", S, "End mill diameter", "3 mm", "The end mill's diameter, with Tool › None", **when_all(("create_toolpaths", True), ("finish_tool", "none")))
 check("auto_correct", S, "Auto-correct fixable sizes", True,
       "Before drawing: widen a slot no wider than the bit, make a slot that is too deep or too shallow the right depth, and widen the gap for the profile's roughing bit. Each fix is listed in the reply. Off: such a slot's toolpath is skipped, or it is cut as it is, and said", **tp)
@@ -224,13 +228,14 @@ f("profile_finish_allowance", S, "Profile finishing allowance",
   **when_all(("create_toolpaths", True), ("rough_enable", True), ("rough_profile", True)))
 
 man = {
-    "id": "lightbox", "name": "CAMCarve Lightbox Frame", "version": "0.3.0", "min_host_version": "0.63.0",
+    "id": "lightbox", "name": "CAMCarve Lightbox Frame", "version": "0.4.0", "min_host_version": "0.65.0",
     "description": "A lightbox frame's boards laid flat with their corner joints, panel slots and add-ons: sketches, a 3D model with the frame assembled, and toolpaths written into the design's routing job. A port of the Lightbox Frame Creator gadget.",
     "capabilities": ["commands@0.2", "dialog@0.1"],
-    "$defs": {"tool": {"type": "string", "default": "none", "x-solidcraft-choices": "hook"}},
+    "$defs": {"tool": {"type": "string", "default": "none", "x-solidcraft-choices": "hook"},
+              "material": {"type": "string", "default": "job", "x-solidcraft-choices": "hook"}},
     "runtime": {
         "module": "lightbox.wasm",
-        "commands": sorted(["document.inspect", "inspect.interference", "routing.job_setup", "routing.list", "routing.tool.add", "routing.tool.edit",
+        "commands": sorted(["document.inspect", "inspect.interference", "routing.job_setup", "routing.list", "routing.material.list", "routing.tool.add", "routing.tool.edit",
                             "routing.toolpath.delete", "routing.toolpath.pocket", "routing.toolpath.profile", "routing.toolpath.quick_engrave",
                             "routing.toolpath.regenerate", "sketch.arc.three_point", "sketch.circle.center", "sketch.create", "sketch.finish",
                             "sketch.line", "solid.box", "solid.extrude", "solid.move", "timeline.delete"]),

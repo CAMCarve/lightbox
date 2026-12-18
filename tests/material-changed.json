@@ -1,0 +1,20 @@
+{
+  "entry": "lightbox",
+  "description": "Aluminium picked on a design whose job is in MDF and that holds another toolpath (Profile): the job's material changes, the reply says Profile is cut in it too, and that the run's own bits have no cutting data for aluminium",
+  "design": "design-held-job.sc",
+  "params": {
+    "create_toolpaths": true,
+    "material": "Aluminium"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "material": "Aluminium",
+        "warnings": [
+          "the job's material is now Aluminium (it was MDF), and the design's other toolpaths are cut in it too: check Profile before exporting",
+          "LF_FinishBit has no cutting data for Aluminium: G-code export refuses its toolpaths until the Tool Database (Routing tab) has some"
+        ]
+      }
+    }
+  }
+}

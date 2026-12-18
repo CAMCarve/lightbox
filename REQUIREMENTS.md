@@ -121,7 +121,7 @@ diffuser, artwork and a back). Optionally, make the toolpaths in the design's ro
   its code (Lightbox Frame Creator v5.0).
 - **S6** ~~When the Routing specialty tab exists, it calls `routing.*` commands instead of
   driving Carvepath.~~ Done: the plugin drives the design's own `routing.*` commands
-  (SolidCraft 0.63.0 or later, the first release with them); Carvepath is not needed.
+  (SolidCraft 0.65.0 or later, the first release with them); Carvepath is not needed.
 
 ## 9. Not in scope
 

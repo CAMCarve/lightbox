@@ -19,6 +19,7 @@ mod font;
 mod form;
 mod frame;
 mod geom;
+mod materials;
 mod model;
 mod routing;
 mod tools;
@@ -26,6 +27,8 @@ mod tools;
 use frame::{Layer, Notch, Plan, Spec};
 use geom::Run;
 use routing::Pick;
+
+use materials::Material;
 
 struct Plugin;
 
@@ -120,9 +123,7 @@ fn draw(plan: &Plan) -> Result<HashMap<Layer, Drawn>, PluginError> {
 /// A SolidCraft command that fails ends the whole run (and undoes it), so the counts are checked
 /// against the budget before anything is drawn. Returns the toolpath names made.
 fn toolpath_phase(
-    s: &Spec,
-    plan: &Plan,
-    held: &Value,
+    job: &Value,
     owned: &(Vec<routing::OwnedTool>, Vec<Value>),
     cuts: &[routing::Cut],
     drawn: &HashMap<Layer, Drawn>,
@@ -136,7 +137,8 @@ fn toolpath_phase(
     // The job's material: the layout with its margins, or the job's own size when that's bigger,
     // never made smaller; its corner at 0, 0 and the material's thickness. The job's type and
     // units are not given — the design keeps what it holds.
-    run("routing.job_setup", &routing::job_setup(s, plan, held))?;
+    // The form's material, when it isn't the job's, goes with it, before the toolpaths read it.
+    run("routing.job_setup", job)?;
     // The bits: the form owns their sizes; what the Routing tab set beside them stays.
     for t in missing {
         run("routing.tool.add", &json!({ "name": t.name, "kind": t.kind, "diameter": t.diameter }))?;
@@ -178,6 +180,7 @@ fn toolpath_phase(
             }
         }
     }
+    warnings.extend(materials::cutting_warnings(&run("routing.list", &json!({}))?, |n| made.iter().any(|m| m == n)));
     Ok(made)
 }
 
@@ -276,6 +279,9 @@ fn build(p: &Value) -> Result<Value, PluginError> {
     // The job the toolpaths are made in, as `routing.job_setup` holds it now: the layout never
     // makes it smaller.
     let held = if s.toolpaths { run("routing.job_setup", &json!({}))? } else { Value::Null };
+    let database = if s.toolpaths { run("routing.material.list", &json!({}))? } else { Value::Null };
+    let job = Material::of_job(&list, &database);
+    let changed = if s.toolpaths { materials::picked(p, &job, &database) } else { None };
     // The tools the toolpath phase adds to or edits in the design (see [`toolpath_phase`]).
     let owned = if s.toolpaths { (routing::missing_tools(&list, &bits), routing::tool_edits(&list, &bits)) } else { (vec![], vec![]) };
     // Everything the run will ask of SolidCraft, counted before it changes anything: removing the
@@ -286,7 +292,7 @@ fn build(p: &Value) -> Result<Value, PluginError> {
         + last.len()
         + draw_calls(&plan)
         + if s.model { model::MAX_CALLS + 1 } else { 0 }
-        + if s.toolpaths { 1 + owned.0.len() + owned.1.len() + cuts.len() + 1 } else { 0 };
+        + if s.toolpaths { 1 + owned.0.len() + owned.1.len() + cuts.len() + 2 } else { 0 };
     if needed > CALL_BUDGET {
         return Err(bad(
             busiest(&s),
@@ -296,6 +302,9 @@ fn build(p: &Value) -> Result<Value, PluginError> {
         ));
     }
     let mut warnings = plan.notes.clone();
+    if let Some(to) = &changed {
+        warnings.extend(materials::change_warning(&job, to, &list, |n| n.starts_with(routing::PREFIX)));
+    }
     for name in &stale {
         run("routing.toolpath.delete", &json!({ "toolpath": name }))?;
     }
@@ -304,7 +313,11 @@ fn build(p: &Value) -> Result<Value, PluginError> {
     }
     let drawn = draw(&plan)?;
     let model = if s.model { build_model(&s, &plan, bits.finish.1, &notches, &mut warnings)? } else { json!({ "bodies": [] }) };
-    let toolpaths = if s.toolpaths { toolpath_phase(&s, &plan, &held, &owned, &cuts, &drawn, &mut warnings)? } else { vec![] };
+    let mut setup = routing::job_setup(&s, &plan, &held);
+    if let Some(to) = &changed {
+        setup["material_name"] = json!(to.name);
+    }
+    let toolpaths = if s.toolpaths { toolpath_phase(&setup, &owned, &cuts, &drawn, &mut warnings)? } else { vec![] };
     let mut out = frame::report(&s, &plan, &notches);
     out["boards"] = json!(plan.boards.len());
     out["sketches"] = json!(plan.layers.iter().map(|(l, _)| l.sketch()).collect::<Vec<_>>());
@@ -316,6 +329,8 @@ fn build(p: &Value) -> Result<Value, PluginError> {
     }
     out["toolpaths"] = json!(toolpaths);
     if s.toolpaths {
+        let material = changed.as_ref().unwrap_or(&job);
+        out["material"] = json!(material.is_named().then_some(&material.name));
         out["corrections"] = json!({ "applied": fixes.applied, "skipped": fixes.skipped, "check": fixes.kept });
         out["toolpath_notes"] = json!(notes);
     }
@@ -370,10 +385,20 @@ impl exports::craft::plugin::dialog_provider::Guest for Plugin {
         let mut out = form_patches(&values);
         // The hook runs as a read entry: `routing.list` never fails (a design with no job lists
         // nothing), and the Tool fields stay as the manifest has them when it cannot be read.
-        if let Ok(list) = run("routing.list", &json!({}))
-            && let Value::Object(tool_fields) = tools::fields(&values, &list)
-        {
-            out.extend(tool_fields);
+        let read = |cmd: &str| run(cmd, &json!({})).unwrap_or_default();
+        if let Ok(list) = run("routing.list", &json!({})) {
+            let database = read("routing.material.list");
+            let job = Material::of_job(&list, &database);
+            let material = materials::picked(&values, &job, &database).unwrap_or_else(|| job.clone());
+            let machine = list["machine_name"].as_str().map(str::trim).unwrap_or_default();
+            if let Value::Object(tool_fields) = tools::fields(&values, &list, &material, machine) {
+                out.extend(tool_fields);
+            }
+            // The bits a run of the form as it stands would cut with; none while a field can't be read.
+            let designs = routing::design_tools(&list);
+            let bits = Spec::from_form(&values).and_then(|s| routing::bits(&s, &designs)).map(|b| b.names()).unwrap_or_default();
+            let lacking = materials::lacking(bits, &list, &material, machine);
+            out.insert("material".into(), materials::field(&job, &material, &lacking, &database));
         }
         Ok(Value::Object(out).to_string())
     }

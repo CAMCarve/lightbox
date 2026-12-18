@@ -43,6 +43,11 @@ deletes the last run's sketches, model and toolpaths first.
   holds); with None, the run adds the bits it owns, `LF_FinishBit` and `LF_RoughBit`, at the
   form's diameters, or edits them when the design already has them. The cutting data beside them
   is the Routing tab's: the run never touches it.
+- **The material**: the **Material** field lists Routing's material database and starts on the job's
+  material. Picking another one changes the job's material, for every toolpath in the design: the
+  reply names the others it affects. Bits with no cutting data for the material are named in the
+  form and in the reply, and G-code export refuses their toolpaths until the Tool Database has
+  some. Another material's numbers are never used in their place.
 - **The toolpaths**, in cutting order, each named with its depth, as the gadget named them, for
   example `LF - Slot 1 (Acrylic) (8.0 mm deep)`:
   1. The pockets: the slots, the joint pockets and each add-on.
