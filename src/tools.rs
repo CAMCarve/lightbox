@@ -190,10 +190,16 @@ fn picked<'a>(tools: &'a [Tool], value: &Value, field: &str) -> Option<&'a Tool>
         .or_else(|| tools.iter().find(|t| t.number.is_some_and(|n| format!("T{n}").eq_ignore_ascii_case(key))))
 }
 
-/// The dialog's patches: each Tool field's choices and hint, and the frame's bit's default pick —
-/// the design's 1/8" end mill while the field is untouched. The host applies a `value` patch only
-/// to a field the user has not edited (`craft-plugin`'s dialog patching protects edited fields),
-/// so an explicit pick — including None — is never overwritten. `values`: the form as filled in;
+/// What the End mill field shows while it is untouched, or `None` once the user has picked: the
+/// design's 1/8" end mill (the owner's default), else None. SolidCraft keeps sending the field's
+/// "auto" until it is touched, so a None picked by hand is told from it.
+pub fn default_mill(values: &Value, list: &Value) -> Option<String> {
+    let untouched = values.get("finish_tool").and_then(Value::as_str).is_none_or(|v| v.is_empty() || v.eq_ignore_ascii_case("auto"));
+    let tools = design_tools(list);
+    untouched.then(|| eighth_mill(&tools.iter().collect::<Vec<_>>()).map_or_else(|| "none".into(), |t| t.name.clone()))
+}
+
+/// The dialog's patches: each Tool field's choices and hint. `values`: the form as filled in;
 /// `material`: what it would cut, on `machine`.
 pub fn fields(values: &Value, list: &Value, material: &Material, machine: &str) -> Value {
     let tools = design_tools(list);
@@ -222,20 +228,7 @@ pub fn fields(values: &Value, list: &Value, material: &Material, machine: &str) 
                     format!("{head}{}", listing(&fit, &u, HINT_MAX - head.len()))
                 }
             };
-            let mut patch = json!({ "choices": choices, "hint": cap(hint) });
-            // The frame's bit defaults to the design's 1/8" end mill while the field is unset or
-            // at None; the engraving tool is never defaulted — the owner wants it picked.
-            let unset = match values.get(field).and_then(Value::as_str) {
-                None | Some("") => true,
-                Some(v) => v.eq_ignore_ascii_case("none"),
-            };
-            if field == "finish_tool"
-                && unset
-                && let Some(t) = eighth_mill(&fit)
-            {
-                patch["value"] = json!(t.name);
-            }
-            out.insert(field.to_string(), patch);
+            out.insert(field.to_string(), json!({ "choices": choices, "hint": cap(hint) }));
         }
     }
     Value::Object(out)
@@ -349,30 +342,19 @@ mod tests {
 
     #[test]
     fn the_frame_bit_defaults_to_the_eighth_inch_end_mill() {
-        // Untouched, or explicitly at None: the hook patches the design's 1/8" end mill in —
-        // the owner's default (issue CAMCarve/lightbox#3). The host applies the patch only
-        // while the user has not edited the field.
-        for values in [json!({}), json!({"finish_tool": "none"}), json!({"finish_tool": ""})] {
-            let out = fields(&values, &design());
-            assert_eq!(out["finish_tool"]["value"], "1/8 in end mill", "{values}");
+        // Untouched: the owner's default (issue CAMCarve/lightbox#3).
+        for values in [json!({}), json!({"finish_tool": "auto"}), json!({"finish_tool": ""})] {
+            assert_eq!(default_mill(&values, &design()).as_deref(), Some("1/8 in end mill"), "{values}");
+            assert_eq!(default_mill(&values, &json!({"tools": []})).as_deref(), Some("none"), "nothing to default to");
         }
-        // A pick — even None after a real tool — is the user's: never overwritten.
-        for values in [json!({"finish_tool": "1/4 in end mill"}), json!({"finish_tool": "T4"})] {
-            let out = fields(&values, &design());
-            assert!(out["finish_tool"].get("value").is_none(), "{values}");
+        let v_bit = json!({"tools": [{"id": "a", "name": "1/8 in V-bit", "kind": "v_bit", "diameter": 3.175, "angle_deg": 90.0, "numbers": []}]});
+        assert_eq!(default_mill(&json!({}), &v_bit).as_deref(), Some("none"), "it can't cut the frame");
+        // A pick, None among them, is the user's.
+        for pick in ["1/4 in end mill", "T4", "none"] {
+            assert_eq!(default_mill(&json!({"finish_tool": pick}), &design()), None, "{pick}");
         }
         // The engraving tool is never defaulted: the owner wants it picked.
-        let out = fields(&json!({}), &design());
-        assert!(out["engrave_tool"].get("value").is_none());
-        // No 1/8" mill in the design: nothing to default to.
-        let out = fields(
-            &json!({}),
-            &json!({"tools": [
-                {"id": "a", "name": "1/4 in end mill", "kind": "end_mill", "diameter": 6.35, "angle_deg": 90.0, "numbers": []},
-                {"id": "b", "name": "60 deg V-bit", "kind": "v_bit", "diameter": 12.7, "angle_deg": 60.0, "numbers": []},
-            ]}),
-        );
-        assert!(out["finish_tool"].get("value").is_none());
+        assert!(fields(&json!({}), &design())["engrave_tool"].get("value").is_none());
     }
 
     #[test]

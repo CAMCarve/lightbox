@@ -391,18 +391,26 @@ impl exports::craft::plugin::dialog_provider::Guest for Plugin {
         if entry != ENTRY {
             return Ok("{}".into());
         }
-        let values: Value = serde_json::from_str(&values).unwrap_or_else(|_| json!({}));
+        let mut values: Value = serde_json::from_str(&values).unwrap_or_else(|_| json!({}));
         let mut out = form_patches(&values);
         // The hook runs as a read entry: `routing.list` never fails (a design with no job lists
         // nothing), and the Tool fields stay as the manifest has them when it cannot be read.
         let read = |cmd: &str| run(cmd, &json!({})).unwrap_or_default();
         if let Ok(list) = run("routing.list", &json!({})) {
+            // The lines below describe the bit the form is about to show, not the one it was sent.
+            let default = tools::default_mill(&values, &list);
+            if let Some(name) = &default {
+                values["finish_tool"] = json!(name);
+            }
             let database = read("routing.material.list");
             let job = Material::of_job(&list, &database);
             let material = materials::picked(&values, &job, &database).unwrap_or_else(|| job.clone());
             let machine = machine_of(&list);
             if let Value::Object(tool_fields) = tools::fields(&values, &list, &material, machine) {
                 out.extend(tool_fields);
+            }
+            if let (Some(name), Some(Value::Object(field))) = (default, out.get_mut("finish_tool")) {
+                field.insert("value".into(), json!(name));
             }
             // The bits a run of the form as it stands would cut with; none while a field can't be read.
             let designs = routing::design_tools(&list);

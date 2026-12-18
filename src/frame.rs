@@ -423,7 +423,8 @@ fn count(p: &Value, key: &str, default: f64) -> Result<u32, PluginError> {
 }
 
 fn tool_key(p: &Value, key: &str) -> Option<String> {
-    text(p, key).filter(|t| !t.eq_ignore_ascii_case("none")).map(|t| t.to_ascii_uppercase())
+    // "auto" is the End mill's before the form has filled in its default: none picked.
+    text(p, key).filter(|t| !["none", "auto"].iter().any(|n| t.eq_ignore_ascii_case(n))).map(|t| t.to_ascii_uppercase())
 }
 
 impl Spec {
