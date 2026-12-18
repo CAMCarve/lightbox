@@ -1,0 +1,23 @@
+{
+  "entry": "lightbox",
+  "description": "The suggested depth, once approved",
+  "design": "design-with-tools.sc",
+  "params": {
+    "slot1_depth": "2 mm",
+    "create_toolpaths": true,
+    "suggested_sizes": "slot1_depth=3.2000"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "corrections": {
+          "suggested": [],
+          "approved": [
+            "Slot 1's depth 2 mm → 3.2 mm, so its 3.2 mm panel seats"
+          ],
+          "check": []
+        }
+      }
+    }
+  }
+}

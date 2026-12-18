@@ -21,7 +21,7 @@ pub fn body_names(plan: &Plan) -> Vec<String> {
 /// The assembled copies of the frame boards, and the panels.
 pub fn assembled_names(s: &Spec, plan: &Plan) -> Vec<String> {
     let mut v: Vec<String> = plan.boards.iter().filter(|b| b.frame.is_some()).map(|b| format!("LF Assembled {}", b.name)).collect();
-    v.extend(s.slots.iter().enumerate().filter(|(_, sl)| sl.on).map(|(i, sl)| format!("LF Panel {} ({})", i + 1, sl.material())));
+    v.extend(s.slots.iter().enumerate().filter(|(_, sl)| sl.holds_panel()).map(|(i, sl)| format!("LF Panel {} ({})", i + 1, sl.material())));
     v
 }
 
@@ -140,7 +140,7 @@ pub fn panel_notches(s: &Spec) -> Vec<Vec<Notch>> {
         let boxes = clear_pockets(&boxes, &pockets);
         // A through slot's groove runs out past the board's ends: open ends, no wood left at them
         // for a panel's corners to bite — its panel needs none.
-        for (k, sl) in s.slots.iter().enumerate().filter(|(_, sl)| sl.on && !sl.through) {
+        for (k, sl) in s.slots.iter().enumerate().filter(|(_, sl)| sl.holds_panel() && !sl.through) {
             let reach = sl.d - CLEAR;
             // The panel in the frame's own coordinates: the opening plus the reach each side.
             let (px, py) = (t - reach, t - reach);
@@ -425,7 +425,7 @@ pub fn steps(s: &Spec, plan: &Plan, bit: f64, notches: &[Vec<Notch>]) -> Vec<(St
         // Each panel in its groove all round: the opening plus the groove's depth each side. A
         // panel whose corners are bitten clear of the slots' stopped ends is the sketched outline
         // extruded; one without bites stays the plain box (review #2's finding 2).
-        for (k, sl) in s.slots.iter().enumerate().filter(|(_, sl)| sl.on && sl.w > 2.0 * SIDE_CLEAR) {
+        for (k, sl) in s.slots.iter().enumerate().filter(|(_, sl)| sl.holds_panel() && sl.w > 2.0 * SIDE_CLEAR) {
             let reach = sl.d - CLEAR;
             let (px, py, pz) = (at[0] + s.t - reach, at[1] + s.t - reach, at[2] + sl.sb + SIDE_CLEAR);
             let (pw, ph, h) = (s.iw + 2.0 * reach, s.ih + 2.0 * reach, sl.w - 2.0 * SIDE_CLEAR);

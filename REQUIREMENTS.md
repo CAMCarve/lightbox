@@ -50,7 +50,8 @@ diffuser, artwork and a back). Optionally, make the toolpaths in the design's ro
 - **P2** Each slot has a width (the panel's thickness plus clearance), a depth, and a setback
   from the back face.
 - **P3** Each slot has a material type, acrylic or plywood, and each type has its own default
-  clearance and depth.
+  clearance and depth. *(ours)* Or **None**: an open channel, for an LED strip or wires. It is cut
+  as entered, and has no panel in the model or the cut list.
 - **P4** *(ours)* A slot is a stopped dado by default: it leaves at least the minimum web of wood
   at each board's ends, its tongues and fingers included, so it never runs through to a
   workpiece's end. Each slot can instead be turned **through**: its groove then runs out past both
@@ -65,8 +66,9 @@ diffuser, artwork and a back). Optionally, make the toolpaths in the design's ro
 
 ## 5. Optional add-ons (each off by default; each drawn and toolpathed separately)
 
-- **A1** ~~LED strip channel: a full-length groove inside the frame.~~ Removed: every slot can now
-  run through (P4) — a full-length groove in the board — so the channel is redundant.
+- **A1** ~~LED strip channel: a full-length groove inside the frame.~~ Removed: a slot with
+  the material None (P3) is that channel, stopped short of the frame's ends unless it is turned
+  through (P4).
 - **A2** Cable pass-through hole: the user picks the board and its position.
 - **A3** Wall mounting: round holes or keyhole slots, on a chosen board and position.
 - **A4** Removable back panel: its fit, fixed with screws or magnets (matching holes or
@@ -96,7 +98,8 @@ diffuser, artwork and a back). Optionally, make the toolpaths in the design's ro
   - a slot is narrower than the bit, or too deep or too shallow;
   - the finishing allowance is negative or too large for the narrowest groove or shallowest
     pocket.
-- **T7** For problems it can fix, it offers to correct the size first. When a feature can't be
+- **T7** For problems it can fix, it offers to correct the size first. It never changes a size
+  that was entered, by a correction or a starter, unless the user approves that change. When a feature can't be
   cut, that toolpath is skipped and the summary says why. It never makes a toolpath that would
   gouge a neighbour or cut through the part.
 

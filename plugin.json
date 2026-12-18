@@ -128,7 +128,7 @@
             },
             "starter": {
               "title": "Starter size",
-              "description": "A known-good frame to start from: it fills in the frame's sizes, slots, joint sizes and gap, and holds them while it is picked. Pick Custom to change them from there",
+              "description": "A known-good frame to start from: it fills in the frame's sizes, slots, joint sizes and gap. Change any of them from there: a size you have entered is never replaced, and the line under it shows the starter's",
               "type": "string",
               "default": "custom",
               "oneOf": [
@@ -421,14 +421,14 @@
             },
             "slot1_enable": {
               "title": "Slot 1",
-              "description": "A groove in every board, holding a panel: stopped, it leaves the minimum web of wood at the board's ends; through, it runs out to both ends",
+              "description": "A groove in every board, holding a panel or left open as a channel: stopped, it leaves the minimum web of wood at the board's ends; through, it runs out to both ends",
               "x-solidcraft-section": "Panel Slots",
               "type": "boolean",
               "default": true
             },
             "slot1_material": {
               "title": "Slot 1 material",
-              "description": "What the panel is: it names the slot's sketch and toolpath",
+              "description": "What the panel is: it names the slot's sketch and toolpath. None: the groove holds no panel (for an LED strip, or wires), so no panel is drawn or listed",
               "type": "string",
               "default": "acrylic",
               "oneOf": [
@@ -439,6 +439,10 @@
                 {
                   "const": "plywood",
                   "title": "Plywood"
+                },
+                {
+                  "const": "none",
+                  "title": "None (open channel)"
                 }
               ],
               "x-solidcraft-visible-when": {
@@ -448,9 +452,9 @@
             },
             "slot1_width": {
               "title": "Slot 1 width",
-              "description": "The panel's thickness plus its clearance: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "description": "The panel's thickness plus its clearance, or the channel's width. Wider than the end mill: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
               "type": "string",
-              "default": "3 mm",
+              "default": "3.2 mm",
               "x-solidcraft-visible-when": {
                 "field": "slot1_enable",
                 "eq": true
@@ -458,7 +462,7 @@
             },
             "slot1_depth": {
               "title": "Slot 1 depth",
-              "description": "How deep the groove is cut: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "description": "How deep the groove is cut: exactly this, unless you approve a suggested size: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
               "type": "string",
               "default": "8 mm",
               "x-solidcraft-visible-when": {
@@ -488,13 +492,13 @@
             },
             "slot2_enable": {
               "title": "Slot 2",
-              "description": "A groove in every board, holding a panel: stopped, it leaves the minimum web of wood at the board's ends; through, it runs out to both ends",
+              "description": "A groove in every board, holding a panel or left open as a channel: stopped, it leaves the minimum web of wood at the board's ends; through, it runs out to both ends",
               "type": "boolean",
               "default": false
             },
             "slot2_material": {
               "title": "Slot 2 material",
-              "description": "What the panel is: it names the slot's sketch and toolpath",
+              "description": "What the panel is: it names the slot's sketch and toolpath. None: the groove holds no panel (for an LED strip, or wires), so no panel is drawn or listed",
               "type": "string",
               "default": "plywood",
               "oneOf": [
@@ -505,6 +509,10 @@
                 {
                   "const": "plywood",
                   "title": "Plywood"
+                },
+                {
+                  "const": "none",
+                  "title": "None (open channel)"
                 }
               ],
               "x-solidcraft-visible-when": {
@@ -514,7 +522,7 @@
             },
             "slot2_width": {
               "title": "Slot 2 width",
-              "description": "The panel's thickness plus its clearance: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "description": "The panel's thickness plus its clearance, or the channel's width. Wider than the end mill: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
               "type": "string",
               "default": "6 mm",
               "x-solidcraft-visible-when": {
@@ -524,7 +532,7 @@
             },
             "slot2_depth": {
               "title": "Slot 2 depth",
-              "description": "How deep the groove is cut: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "description": "How deep the groove is cut: exactly this, unless you approve a suggested size: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
               "type": "string",
               "default": "8 mm",
               "x-solidcraft-visible-when": {
@@ -554,13 +562,13 @@
             },
             "slot3_enable": {
               "title": "Slot 3",
-              "description": "A groove in every board, holding a panel: stopped, it leaves the minimum web of wood at the board's ends; through, it runs out to both ends",
+              "description": "A groove in every board, holding a panel or left open as a channel: stopped, it leaves the minimum web of wood at the board's ends; through, it runs out to both ends",
               "type": "boolean",
               "default": false
             },
             "slot3_material": {
               "title": "Slot 3 material",
-              "description": "What the panel is: it names the slot's sketch and toolpath",
+              "description": "What the panel is: it names the slot's sketch and toolpath. None: the groove holds no panel (for an LED strip, or wires), so no panel is drawn or listed",
               "type": "string",
               "default": "acrylic",
               "oneOf": [
@@ -571,6 +579,10 @@
                 {
                   "const": "plywood",
                   "title": "Plywood"
+                },
+                {
+                  "const": "none",
+                  "title": "None (open channel)"
                 }
               ],
               "x-solidcraft-visible-when": {
@@ -580,9 +592,9 @@
             },
             "slot3_width": {
               "title": "Slot 3 width",
-              "description": "The panel's thickness plus its clearance: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "description": "The panel's thickness plus its clearance, or the channel's width. Wider than the end mill: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
               "type": "string",
-              "default": "3 mm",
+              "default": "3.2 mm",
               "x-solidcraft-visible-when": {
                 "field": "slot3_enable",
                 "eq": true
@@ -590,7 +602,7 @@
             },
             "slot3_depth": {
               "title": "Slot 3 depth",
-              "description": "How deep the groove is cut: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "description": "How deep the groove is cut: exactly this, unless you approve a suggested size: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
               "type": "string",
               "default": "8 mm",
               "x-solidcraft-visible-when": {
@@ -620,13 +632,13 @@
             },
             "slot4_enable": {
               "title": "Slot 4",
-              "description": "A groove in every board, holding a panel: stopped, it leaves the minimum web of wood at the board's ends; through, it runs out to both ends",
+              "description": "A groove in every board, holding a panel or left open as a channel: stopped, it leaves the minimum web of wood at the board's ends; through, it runs out to both ends",
               "type": "boolean",
               "default": false
             },
             "slot4_material": {
               "title": "Slot 4 material",
-              "description": "What the panel is: it names the slot's sketch and toolpath",
+              "description": "What the panel is: it names the slot's sketch and toolpath. None: the groove holds no panel (for an LED strip, or wires), so no panel is drawn or listed",
               "type": "string",
               "default": "acrylic",
               "oneOf": [
@@ -637,6 +649,10 @@
                 {
                   "const": "plywood",
                   "title": "Plywood"
+                },
+                {
+                  "const": "none",
+                  "title": "None (open channel)"
                 }
               ],
               "x-solidcraft-visible-when": {
@@ -646,9 +662,9 @@
             },
             "slot4_width": {
               "title": "Slot 4 width",
-              "description": "The panel's thickness plus its clearance: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "description": "The panel's thickness plus its clearance, or the channel's width. Wider than the end mill: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
               "type": "string",
-              "default": "3 mm",
+              "default": "3.2 mm",
               "x-solidcraft-visible-when": {
                 "field": "slot4_enable",
                 "eq": true
@@ -656,7 +672,7 @@
             },
             "slot4_depth": {
               "title": "Slot 4 depth",
-              "description": "How deep the groove is cut: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "description": "How deep the groove is cut: exactly this, unless you approve a suggested size: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
               "type": "string",
               "default": "8 mm",
               "x-solidcraft-visible-when": {
@@ -668,7 +684,7 @@
               "title": "Slot 4 setback",
               "description": "From the back face to the groove's near wall: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
               "type": "string",
-              "default": "45 mm",
+              "default": "22 mm",
               "x-solidcraft-visible-when": {
                 "field": "slot4_enable",
                 "eq": true
@@ -686,13 +702,13 @@
             },
             "slot5_enable": {
               "title": "Slot 5",
-              "description": "A groove in every board, holding a panel: stopped, it leaves the minimum web of wood at the board's ends; through, it runs out to both ends",
+              "description": "A groove in every board, holding a panel or left open as a channel: stopped, it leaves the minimum web of wood at the board's ends; through, it runs out to both ends",
               "type": "boolean",
               "default": false
             },
             "slot5_material": {
               "title": "Slot 5 material",
-              "description": "What the panel is: it names the slot's sketch and toolpath",
+              "description": "What the panel is: it names the slot's sketch and toolpath. None: the groove holds no panel (for an LED strip, or wires), so no panel is drawn or listed",
               "type": "string",
               "default": "acrylic",
               "oneOf": [
@@ -703,6 +719,10 @@
                 {
                   "const": "plywood",
                   "title": "Plywood"
+                },
+                {
+                  "const": "none",
+                  "title": "None (open channel)"
                 }
               ],
               "x-solidcraft-visible-when": {
@@ -712,9 +732,9 @@
             },
             "slot5_width": {
               "title": "Slot 5 width",
-              "description": "The panel's thickness plus its clearance: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "description": "The panel's thickness plus its clearance, or the channel's width. Wider than the end mill: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
               "type": "string",
-              "default": "3 mm",
+              "default": "3.2 mm",
               "x-solidcraft-visible-when": {
                 "field": "slot5_enable",
                 "eq": true
@@ -722,7 +742,7 @@
             },
             "slot5_depth": {
               "title": "Slot 5 depth",
-              "description": "How deep the groove is cut: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "description": "How deep the groove is cut: exactly this, unless you approve a suggested size: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
               "type": "string",
               "default": "8 mm",
               "x-solidcraft-visible-when": {
@@ -734,7 +754,7 @@
               "title": "Slot 5 setback",
               "description": "From the back face to the groove's near wall: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
               "type": "string",
-              "default": "60 mm",
+              "default": "39 mm",
               "x-solidcraft-visible-when": {
                 "field": "slot5_enable",
                 "eq": true
@@ -752,13 +772,13 @@
             },
             "slot6_enable": {
               "title": "Slot 6",
-              "description": "A groove in every board, holding a panel: stopped, it leaves the minimum web of wood at the board's ends; through, it runs out to both ends",
+              "description": "A groove in every board, holding a panel or left open as a channel: stopped, it leaves the minimum web of wood at the board's ends; through, it runs out to both ends",
               "type": "boolean",
               "default": false
             },
             "slot6_material": {
               "title": "Slot 6 material",
-              "description": "What the panel is: it names the slot's sketch and toolpath",
+              "description": "What the panel is: it names the slot's sketch and toolpath. None: the groove holds no panel (for an LED strip, or wires), so no panel is drawn or listed",
               "type": "string",
               "default": "acrylic",
               "oneOf": [
@@ -769,6 +789,10 @@
                 {
                   "const": "plywood",
                   "title": "Plywood"
+                },
+                {
+                  "const": "none",
+                  "title": "None (open channel)"
                 }
               ],
               "x-solidcraft-visible-when": {
@@ -778,9 +802,9 @@
             },
             "slot6_width": {
               "title": "Slot 6 width",
-              "description": "The panel's thickness plus its clearance: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "description": "The panel's thickness plus its clearance, or the channel's width. Wider than the end mill: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
               "type": "string",
-              "default": "3 mm",
+              "default": "3.2 mm",
               "x-solidcraft-visible-when": {
                 "field": "slot6_enable",
                 "eq": true
@@ -788,7 +812,7 @@
             },
             "slot6_depth": {
               "title": "Slot 6 depth",
-              "description": "How deep the groove is cut: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "description": "How deep the groove is cut: exactly this, unless you approve a suggested size: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
               "type": "string",
               "default": "8 mm",
               "x-solidcraft-visible-when": {
@@ -800,7 +824,7 @@
               "title": "Slot 6 setback",
               "description": "From the back face to the groove's near wall: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
               "type": "string",
-              "default": "75 mm",
+              "default": "46 mm",
               "x-solidcraft-visible-when": {
                 "field": "slot6_enable",
                 "eq": true
@@ -1531,11 +1555,12 @@
                 ]
               }
             },
-            "auto_correct": {
-              "title": "Auto-correct fixable sizes",
-              "description": "Before drawing: widen a slot no wider than the bit, make a slot that is too deep or too shallow the right depth, and widen the gap for the profile's roughing bit. Each fix is listed in the reply. Off: such a slot's toolpath is skipped, or it is cut as it is, and said",
-              "type": "boolean",
-              "default": true,
+            "suggested_sizes": {
+              "title": "Suggested sizes",
+              "description": "Shown when a size won't cut well: a slot no wider than the bit, too deep, or too shallow for its panel, or a gap the profile's roughing bit doesn't fit. The line under the field says what would change. Nothing changes unless you pick it here",
+              "type": "string",
+              "default": "as_entered",
+              "x-solidcraft-choices": "hook",
               "x-solidcraft-visible-when": {
                 "field": "create_toolpaths",
                 "eq": true

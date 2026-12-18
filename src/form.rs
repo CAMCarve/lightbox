@@ -99,18 +99,15 @@ pub fn parse_amount(text: &str) -> Option<(f64, Option<f64>)> {
     (any && total.is_finite()).then_some((total, unit))
 }
 
-/// The dialog's length fields shown in the units picked: each field whose manifest default is a
+/// The dialog's length fields shown in the units picked: each field whose default (of `defaults`,
+/// the manifest's) is a
 /// length with its unit ("300 mm"), as a hook `default`: as written in its own units, converted
 /// in the other ("11.811 in"). SolidCraft changes only the fields still showing their default, so
 /// switching Units converts those and leaves what the user typed as typed.
-pub fn length_defaults(manifest: &Value, entry: &str, inches: bool) -> serde_json::Map<String, Value> {
+pub fn length_defaults(defaults: &Value, inches: bool) -> serde_json::Map<String, Value> {
     let mut out = serde_json::Map::new();
-    let entries = manifest["runtime"]["entries"].as_array().map(Vec::as_slice).unwrap_or_default();
-    let Some(props) = entries.iter().find(|e| e["name"].as_str() == Some(entry)).and_then(|e| e["input_schema"]["properties"].as_object()) else {
-        return out;
-    };
-    for (key, prop) in props {
-        let Some(text) = prop["default"].as_str() else { continue };
+    for (key, default) in defaults.as_object().into_iter().flatten() {
+        let Some(text) = default.as_str() else { continue };
         let Some((v, Some(unit))) = parse_amount(text) else { continue };
         let shown = if (inches && unit == 25.4) || (!inches && unit == 1.0) {
             text.to_string()
@@ -134,17 +131,24 @@ fn trim(v: f64, places: usize) -> String {
 mod tests {
     use super::*;
 
-    fn manifest() -> Value {
-        serde_json::from_str(include_str!("../plugin.json")).unwrap()
+    /// The hook reads the defaults from their own small file, as the whole manifest costs it half
+    /// its fuel: the two must agree.
+    fn defaults() -> Value {
+        let manifest: Value = serde_json::from_str(include_str!("../plugin.json")).unwrap();
+        let props = manifest["runtime"]["entries"][0]["input_schema"]["properties"].as_object().unwrap().clone();
+        let of_manifest: serde_json::Map<String, Value> = props.into_iter().filter_map(|(k, v)| v.get("default").cloned().map(|d| (k, d))).collect();
+        let file: Value = serde_json::from_str(crate::DEFAULTS).unwrap();
+        assert_eq!(file, Value::Object(of_manifest), "run tools/manifest.py");
+        file
     }
 
     #[test]
     fn lengths_follow_the_units_picked() {
-        let m = manifest();
-        let inch = length_defaults(&m, crate::ENTRY, true);
+        let m = defaults();
+        let inch = length_defaults(&m, true);
         assert_eq!(inch["inner_width"]["default"], "11.811 in");
         assert_eq!(inch["mat_thickness"]["default"], "0.7087 in");
-        let mm = length_defaults(&m, crate::ENTRY, false);
+        let mm = length_defaults(&m, false);
         assert_eq!(mm["inner_width"]["default"], "300 mm", "mm show the manifest's own text");
         for key in ["units", "joint_type", "finger_count", "slot1_enable", "back_per_side", "profile_finish_allowance"] {
             assert!(!mm.contains_key(key), "{key} has no length default");
@@ -156,7 +160,7 @@ mod tests {
             assert!((a * ua.unwrap() - b * ub.unwrap()).abs() < 0.006, "{key}");
         }
         assert!(mm.len() >= 50, "{} lengths", mm.len());
-        assert!(length_defaults(&m, "no-such-entry", false).is_empty());
+        assert!(length_defaults(&Value::Null, false).is_empty());
     }
     use serde_json::json;
 

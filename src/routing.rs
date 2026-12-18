@@ -366,7 +366,7 @@ pub fn cuts(s: &Spec, plan: &Plan, fixes: &Fixes, bits: &Bits) -> (Vec<Cut>, Vec
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::frame::{auto_correct, plan};
+    use crate::frame::{plan, settle_sizes};
     use serde_json::{Value, json};
 
     /// The design's tools the picks resolve against: a 1/8" end mill (T2) and a V-bit (T5), the
@@ -386,7 +386,7 @@ mod tests {
     fn run(p: Value) -> (Vec<Cut>, Vec<String>) {
         let mut s = Spec::from_form(&p).unwrap();
         let b = bits(&s, &design_tools()).unwrap();
-        let f = auto_correct(&mut s, b.finish.1, b.rough.as_ref().map(|r| r.1));
+        let f = settle_sizes(&mut s, b.finish.1, b.rough.as_ref().map(|r| r.1)).unwrap();
         let pl = plan(&s);
         cuts(&s, &pl, &f, &b)
     }
