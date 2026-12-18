@@ -12,9 +12,10 @@ and report. It is built like CAMCarve Cabinet Door: Rust compiled to a WebAssemb
 
 ## Requirements
 
-- SolidCraft with the `routing.*` commands. No public release has them yet (the latest is
-  0.66.0), so this plugin is not released until routing ships upstream, and its minimum host
-  version is set to that release then. No add-ons: the plugin drives the app's own `routing.*`
+- A SolidCraft build with the Routing tab: [CAMCarve's routing branch of
+  SolidCraft](https://github.com/CAMCarve/routing-solidcraft/tree/routing). No SolidCraft release
+  has the `routing.*` commands yet; the plugin's minimum host version is set to the first one that
+  does. No add-ons: the plugin drives the app's own `routing.*`
   commands.
 
 ## What a run makes
