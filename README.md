@@ -134,3 +134,8 @@ tools/package.sh                           # dist/lightbox and dist/lightbox.zip
 solidcraft-cli plugin check dist/lightbox
 solidcraft-cli plugin test dist/lightbox.zip
 ```
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). `wit/plugin.wit` is SolidCraft's
+plugin interface, copyright the SolidCraft maintainers, used under the same licence.
