@@ -39,8 +39,10 @@ deletes the last run's sketches, model and toolpaths first.
     and the panels are seated in their slots.
   - `inspect.interference` then checks the assembled frame. Any boards that overlap are listed in
     the reply (`overlaps`) and its warnings.
-- **The job's material**: big enough for the layout and its margins — never made smaller than the
-  job already holds — with the material's thickness and its corner at 0, 0.
+- **The job's material**: a design with no job gets one as big as the layout and its margins, as
+  thick as the form's material, its corner at 0, 0. A design that has a job keeps it: the pieces are
+  laid out from its corner, and its material grows only when they don't fit. When its thickness is
+  not the form's, neither is changed and the reply says what that means for cutting the pieces out.
 - **The tools**: the two Tool fields pick the design's routing tools (the ones the Routing tab
   holds); with None, the run adds the bits it owns, `LF_FinishBit` and `LF_RoughBit`, at the
   form's diameters, or edits them when the design already has them. When such a bit has no cutting data for the job's

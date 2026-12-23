@@ -222,15 +222,60 @@ pub fn depth_name(name: &str, depth: f64, inches: bool) -> String {
     format!("{name} ({d} deep)")
 }
 
-/// The material the job's toolpaths are cut in, as a `routing.job_setup` call: the layout with
-/// its margins — or the job's own size when that's bigger, never made smaller — its corner at
-/// 0, 0, and the material's thickness. The job's type and units are not given: the design keeps
-/// what it holds. `held` is a `routing.job_setup` read's reply.
-pub fn job_setup(s: &Spec, plan: &Plan, held: &Value) -> Value {
+/// What the pieces need of the material, mm: the layout's width and height with its margins, from
+/// the job's corner, and the material's thickness.
+fn needs(s: &Spec, plan: &Plan) -> (f64, f64, f64) {
+    (plan.max[0] - s.job_corner.0 + s.ox, plan.max[1] - s.job_corner.1 + s.oy, s.t)
+}
+
+/// The Job Setup write, or None when the design's job needs none. A design with no job gets one at
+/// the origin with the size and thickness the pieces need. A design that has one keeps its corner,
+/// its thickness and its size: every other toolpath in it is placed by them. Its material only
+/// grows, when the pieces don't fit on it. [`job_warnings`] says what differed. The job's type and
+/// units are never given. `held` is a `routing.job_setup` read's reply.
+pub fn job_setup_call(s: &Spec, plan: &Plan, held: &Value) -> Option<Value> {
+    let (w, h, thickness) = needs(s, plan);
+    let Some(job) = held.get("job").filter(|j| !j.is_null()) else {
+        return Some(json!({ "width": w, "height": h, "thickness": thickness, "x": 0.0, "y": 0.0 }));
+    };
+    let (hw, hh) = (job["width"].as_f64().unwrap_or(0.0), job["height"].as_f64().unwrap_or(0.0));
+    (w > hw + 1e-9 || h > hh + 1e-9).then(|| json!({ "width": w.max(hw), "height": h.max(hh) }))
+}
+
+/// The corner of the design's job, where the pieces are laid out from; the origin when it has none.
+pub fn job_corner(held: &Value) -> (f64, f64) {
     let job = &held["job"];
-    let w = (plan.max[0] + s.ox).max(job["width"].as_f64().unwrap_or(0.0));
-    let h = (plan.max[1] + s.oy).max(job["height"].as_f64().unwrap_or(0.0));
-    json!({ "width": w, "height": h, "thickness": s.t, "x": 0.0, "y": 0.0 })
+    (job["x"].as_f64().unwrap_or(0.0), job["y"].as_f64().unwrap_or(0.0))
+}
+
+/// What the run says when the design's job is not what the pieces would have set.
+pub fn job_warnings(s: &Spec, plan: &Plan, held: &Value) -> Vec<String> {
+    let Some(job) = held.get("job").filter(|j| !j.is_null()) else { return Vec::new() };
+    let (w, h, thickness) = needs(s, plan);
+    let u = |v: f64| show(v, s.inches);
+    let mut out = Vec::new();
+    let (x, y) = job_corner(held);
+    if x != 0.0 || y != 0.0 {
+        out.push(format!("the design's job has its corner at {}, {}: the run keeps it and lays the pieces out from there", u(x), u(y)));
+    }
+    let stock = job["thickness"].as_f64().unwrap_or(thickness);
+    if (stock - thickness).abs() > 1e-6 {
+        let so = if stock > thickness {
+            format!("cutting them out stops {} above the bottom of it, and they stay joined to it", u(stock - thickness))
+        } else {
+            format!("cutting them out goes {} below the bottom of it", u(thickness - stock))
+        };
+        out.push(format!(
+            "the design's job has {} thick material and the pieces are {} thick: the run changes neither, so {so}. Make the two the same",
+            u(stock),
+            u(thickness)
+        ));
+    }
+    let (hw, hh) = (job["width"].as_f64().unwrap_or(0.0), job["height"].as_f64().unwrap_or(0.0));
+    if w > hw + 1e-9 || h > hh + 1e-9 {
+        out.push(format!("the job's material grows to hold the pieces: {} x {} becomes {} x {}", u(hw), u(hh), u(w.max(hw)), u(h.max(hh))));
+    }
+    out
 }
 
 /// Every closed profile of a sketch, as a toolpath's source: the picks are the whole sketch.
@@ -570,16 +615,37 @@ mod tests {
     }
 
     #[test]
-    fn the_job_never_makes_the_material_smaller() {
+    fn a_held_job_keeps_its_corner_thickness_and_size() {
         let s = Spec::from_form(&json!({})).unwrap();
         let pl = plan(&s);
-        // The job already holds a bigger sheet: the run's size loses to it.
-        let held = json!({"job": {"width": 1220.0, "height": 2440.0}});
-        let j = job_setup(&s, &pl, &held);
-        assert_eq!((j["width"].as_f64().unwrap(), j["height"].as_f64().unwrap()), (1220.0, 2440.0));
-        // A design with no job yet: the run's own size.
-        let j = job_setup(&s, &pl, &json!({"job": null}));
-        assert!((j["width"].as_f64().unwrap() - (pl.max[0] + s.ox)).abs() < 1e-9);
-        assert_eq!(j["thickness"].as_f64().unwrap(), s.t);
+        let (w, h, t) = needs(&s, &pl);
+        // No job: the run's own, at the origin.
+        for held in [json!({}), json!({ "job": null })] {
+            let j = job_setup_call(&s, &pl, &held).unwrap();
+            assert_eq!(j, json!({ "width": w, "height": h, "thickness": t, "x": 0.0, "y": 0.0 }));
+            assert!(job_warnings(&s, &pl, &held).is_empty());
+        }
+        // A bigger job, elsewhere and thicker: nothing is written, and both differences are said.
+        let held = json!({ "job": { "width": w + 500.0, "height": h + 500.0, "thickness": t + 6.0, "x": 50.0, "y": 30.0 } });
+        assert_eq!(job_setup_call(&s, &pl, &held), None);
+        assert_eq!(job_corner(&held), (50.0, 30.0));
+        let said = job_warnings(&s, &pl, &held);
+        assert!(said.len() == 2 && said[0].contains("corner") && said[1].contains("stay joined"), "{said:?}");
+        // One too short: its height grows, and nothing else changes.
+        let held = json!({ "job": { "width": w + 500.0, "height": h - 100.0, "thickness": t, "x": 0.0, "y": 0.0 } });
+        assert_eq!(job_setup_call(&s, &pl, &held), Some(json!({ "width": w + 500.0, "height": h })));
+        let said = job_warnings(&s, &pl, &held);
+        assert!(said.len() == 1 && said[0].contains("grows"), "{said:?}");
+    }
+
+    #[test]
+    fn the_pieces_are_laid_out_from_the_jobs_corner() {
+        let s = Spec::from_form(&json!({})).unwrap();
+        let moved = Spec { job_corner: (50.0, 30.0), ..s.clone() };
+        let (a, b) = (plan(&s), plan(&moved));
+        assert!((b.max[0] - a.max[0] - 50.0).abs() < 1e-9 && (b.max[1] - a.max[1] - 30.0).abs() < 1e-9);
+        let ((w, h, _), (mw, mh, _)) = (needs(&s, &a), needs(&moved, &b));
+        assert!((w - mw).abs() < 1e-9 && (h - mh).abs() < 1e-9, "the material they need is the same");
+        assert_eq!(a.boards.len(), b.boards.len());
     }
 }

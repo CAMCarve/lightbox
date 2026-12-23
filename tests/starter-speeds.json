@@ -9,7 +9,10 @@
   "expect": {
     "reply": {
       "result": {
-        "warnings": [],
+        "warnings": [
+          "the design's job has its corner at 50 mm, 30 mm: the run keeps it and lays the pieces out from there",
+          "the design's job has 25 mm thick material and the pieces are 18 mm thick: the run changes neither, so cutting them out stops 7 mm above the bottom of it, and they stay joined to it. Make the two the same"
+        ],
         "speeds_and_feeds": [
           "LF_FinishBit takes its speeds and feeds for MDF from the starter tool 1/8 in end mill"
         ]
