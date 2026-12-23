@@ -223,6 +223,8 @@ pub struct Spec {
     pub slots: [Slot; 6],
     pub min_web: f64,
     pub gap: f64,
+    /// The job's corner, which the pieces are laid out from, mm. The design's, not the form's.
+    pub job_corner: (f64, f64),
     pub ox: f64,
     pub oy: f64,
     pub cable: Option<Cable>,
@@ -557,6 +559,7 @@ impl Spec {
             ],
             min_web: len("panel_min_web", 3.0)?,
             gap: len("piece_gap", 10.0)?,
+            job_corner: (0.0, 0.0),
             ox: len("origin_x", 10.0)?,
             oy: len("origin_y", 10.0)?,
             cable,
@@ -1146,11 +1149,16 @@ pub fn suggest(s: &Spec, bit: f64, rough: Option<f64>) -> Option<Suggestion> {
             lines.push(format!("Slot {n}'s depth {} → {}, {why}", u(entered.d), u(target)));
         }
     }
-    // The profile's roughing pass runs the roughing bit down the gaps between the pieces.
-    if let Some(r) = rough.filter(|r| roughs_into_the_next_piece(s, *r)) {
-        to.gap = up(r * 1.1);
-        keys.push(format!("piece_gap={:.4}", to.gap));
-        lines.push(format!("The gap between pieces {} → {}, so the roughing bit clears the next piece", u(s.gap), u(to.gap)));
+    // The profile runs its bits down the gaps between the pieces: the finishing bit, and the
+    // roughing one in its roughing pass.
+    let gap = match rough.filter(|r| roughs_into_the_next_piece(s, *r)) {
+        Some(r) => Some((up(r * 1.1).max(up(bit)), "roughing")),
+        None => (bit > s.gap + 1e-9).then(|| (up(bit), "finishing")),
+    };
+    if let Some((gap, which)) = gap {
+        to.gap = gap;
+        keys.push(format!("piece_gap={gap:.4}"));
+        lines.push(format!("The gap between pieces {} → {}, so the {which} bit clears the next piece", u(s.gap), u(gap)));
     }
     (!keys.is_empty()).then(|| Suggestion { key: keys.join(";"), lines, sized: to })
 }
@@ -1213,6 +1221,13 @@ pub fn settle_sizes(s: &mut Spec, bit: f64, rough: Option<f64>) -> Result<Fixes,
                 u(sl.w)
             ));
         }
+    }
+    if bit > s.gap + 1e-9 {
+        f.kept.push(format!(
+            "The gap between pieces ({}) is narrower than the {} finishing bit: cutting a piece out cuts into the next one",
+            u(s.gap),
+            u(bit)
+        ));
     }
     if let Some(r) = rough.filter(|r| roughs_into_the_next_piece(s, *r)) {
         f.drop_profile_rough = true;
@@ -1495,18 +1510,19 @@ pub fn board_names(s: &Spec) -> [&'static str; 4] {
     if s.recv_top_bottom { ["Top", "Bottom", "Left", "Right"] } else { ["Left", "Right", "Top", "Bottom"] }
 }
 
-/// Lay the frame out, as the gadget does: the four boards one above another from the origin, a
+/// Lay the frame out, as the gadget does: the four boards one above another from the job's corner, a
 /// gap apart, then the back panel, the dividers and the marquee face above them.
 pub fn plan(s: &Spec) -> Plan {
     let (l_recv, l_ins) = s.lengths();
     let (t, d, gap) = (s.t, s.d, s.gap);
-    // The left ends' protrusions, so everything stays right of the origin.
+    let (ox, oy) = (s.job_corner.0 + s.ox, s.job_corner.1 + s.oy);
+    // The left ends' protrusions, so everything stays right of the corner.
     let pro = match s.joint {
         Joint::Box | Joint::HalfLap => t,
         j if j.has_dado() => s.e,
         _ => 0.0,
     };
-    let base_x = s.ox + pro;
+    let base_x = ox + pro;
     let relief = s.relief.then_some((dogbone(s.bit_r), s.bit_r + RUN_PAST));
     let mut unrelieved = 0;
     let mut outlines = Vec::new();
@@ -1514,7 +1530,7 @@ pub fn plan(s: &Spec) -> Plan {
     let mut joints: [Vec<Shape>; 2] = Default::default();
     let (mut cable, mut mount, mut holes, mut dados, mut marquee, mut labels) = (vec![], vec![], vec![], vec![], vec![], vec![]);
     let mut boards = Vec::new();
-    let mut max = [s.ox, s.oy];
+    let mut max = [ox, oy];
     let names = board_names(s);
     // Divider dadoes: spaced evenly across the opening, on the boards the dividers seat in.
     let shelf_depth = d - s.divider.as_ref().map_or(0.0, |v| v.front_setback);
@@ -1535,7 +1551,7 @@ pub fn plan(s: &Spec) -> Plan {
     for i in 0..4 {
         let receiving = i < 2;
         let l = if receiving { l_recv } else { l_ins };
-        let base = [base_x, s.oy + i as f64 * (d + gap)];
+        let base = [base_x, oy + i as f64 * (d + gap)];
         let (lb, lp) = end(s, l, receiving, true);
         let (rb, rp) = end(s, l, receiving, false);
         // The receiving boards make the frame's outer corners, which can be softened.
@@ -1586,11 +1602,11 @@ pub fn plan(s: &Spec) -> Plan {
         max[0] = max[0].max(base[0] + l + pro);
         boards.push(Board { name: names[i].into(), frame: Some(i), l, base });
     }
-    let mut next_y = s.oy + 4.0 * (d + gap);
+    let mut next_y = oy + 4.0 * (d + gap);
     // The removable back panel: an extra board with its ring of screw holes or magnet pockets.
     if let Some(b) = &s.back {
         let (bw, bh) = s.back_size(b);
-        let (bx, by) = (s.ox, next_y);
+        let (bx, by) = (ox, next_y);
         outlines.push(rect(bx, by, bw, bh));
         let ins = b.inset;
         if b.magnets {
@@ -1613,7 +1629,7 @@ pub fn plan(s: &Spec) -> Plan {
         let span = if v.vertical { s.ih } else { s.iw };
         let len = span + if v.dado { 2.0 * v.dado_depth } else { 0.0 };
         for k in 1..=v.count {
-            let (x, y) = (s.ox, next_y);
+            let (x, y) = (ox, next_y);
             outlines.push(rect(x, y, len, shelf_depth));
             let name = if v.vertical { format!("Divider {k}") } else { format!("Shelf {k}") };
             if let Some((h, _)) = s.labels {
@@ -1627,7 +1643,7 @@ pub fn plan(s: &Spec) -> Plan {
     // The marquee face: a board the size of the frame's face, with its ring of bulb holes through it.
     if let Some(m) = &s.marquee {
         let (mw, mh) = (s.iw + 2.0 * t, s.ih + 2.0 * t);
-        let (mx, my) = (s.ox, next_y);
+        let (mx, my) = (ox, next_y);
         outlines.push(rect(mx, my, mw, mh));
         marquee.extend(ring([mx, my], mw, mh, m.inset, m.cw, m.ch, m.dia / 2.0));
         if let Some((h, _)) = s.labels {
@@ -1770,7 +1786,7 @@ pub fn report(s: &Spec, plan: &Plan, notches: &[Vec<Notch>]) -> Value {
         out["cut_list"] = json!(list);
     }
     if let Some((sw, sl)) = s.sheet {
-        let (lw, lh) = (plan.max[0] - s.ox, plan.max[1] - s.oy);
+        let (lw, lh) = (plan.max[0] - s.job_corner.0 - s.ox, plan.max[1] - s.job_corner.1 - s.oy);
         let fits = (lw <= sw && lh <= sl) || (lw <= sl && lh <= sw);
         out["sheet"] = json!({
             "layout": format!("{} × {}", trim_len(lw, s.inches), u(lh)),
@@ -2141,6 +2157,12 @@ mod tests {
         // The gap, for the profile's roughing bit.
         let ((s, f), (t, _)) = settled(json!({"rough_enable": true, "rough_profile": true, "piece_gap": "6"}), 3.0, Some(8.0));
         assert!(f.drop_profile_rough && s.gap == 6.0 && (t.gap - 8.8).abs() < 1e-9);
+        // The gap, for the finishing bit: said when it is cut as entered, and wide enough once
+        // approved. As wide as the bit is wide enough.
+        let ((s, f), (t, g)) = settled(json!({"piece_gap": "2.5"}), 3.0, None);
+        assert!(s.gap == 2.5 && f.kept.len() == 1 && f.kept[0].contains("cuts into the next one"), "{f:?}");
+        assert!((t.gap - 3.0).abs() < 1e-9 && g.kept.is_empty(), "{g:?}");
+        assert_eq!(suggest(&spec(json!({"piece_gap": "3"})), 3.0, None), None);
         // The defaults need no change for the bits a run starts with.
         for bit in [3.0, 3.175] {
             assert_eq!(suggest(&spec(json!({})), bit, None), None);

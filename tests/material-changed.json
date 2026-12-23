@@ -12,6 +12,8 @@
         "material": "Aluminium",
         "warnings": [
           "the job's material is now Aluminium (it was MDF), and the design's other toolpaths are cut in it too: check Profile before exporting",
+          "the design's job has its corner at 50 mm, 30 mm: the run keeps it and lays the pieces out from there",
+          "the design's job has 25 mm thick material and the pieces are 18 mm thick: the run changes neither, so cutting them out stops 7 mm above the bottom of it, and they stay joined to it. Make the two the same",
           "LF_FinishBit has no cutting data for Aluminium: G-code export refuses its toolpaths until the Tool Database (Routing tab) has some"
         ],
         "speeds_and_feeds": []

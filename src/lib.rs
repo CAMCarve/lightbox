@@ -123,15 +123,15 @@ fn draw(plan: &Plan) -> Result<HashMap<Layer, Drawn>, PluginError> {
     Ok(out)
 }
 
-/// The toolpath phase: the job's material to the layout — or the job's own size when that's
-/// bigger — the bits the run's toolpaths cut with (a Tool field that picked a design tool is that
+/// The toolpath phase: the job's changes (`job`, a `routing.job_setup` call, when the pieces need
+/// any), the bits the run's toolpaths cut with (a Tool field that picked a design tool is that
 /// tool as it is; only the form's own bits, for fields set to None, are added when the design
 /// does not have them and edited to the form's sizes when it does — the Routing tab's cutting data
 /// is left alone), and the toolpaths written over the drawn sketches, computed all in one wait.
 /// A SolidCraft command that fails ends the whole run (and undoes it), so the counts are checked
 /// against the budget before anything is drawn. Returns the toolpath names made.
 fn toolpath_phase(
-    job: &Value,
+    job: Option<&Value>,
     tools: &BitPlan,
     cuts: &[routing::Cut],
     drawn: &HashMap<Layer, Drawn>,
@@ -141,11 +141,10 @@ fn toolpath_phase(
     // design does not have them, edited to the form's sizes when it does (the owner, 2026-12-16:
     // the run was designating LF_* tools that are not in the Tool Database even when a tool was
     // picked). A field that picked a design tool is that tool, as it is: nothing to add or edit.
-    // The job's material: the layout with its margins, or the job's own size when that's bigger,
-    // never made smaller; its corner at 0, 0 and the material's thickness. The job's type and
-    // units are not given — the design keeps what it holds.
-    // The form's material, when it isn't the job's, goes with it, before the toolpaths read it.
-    run("routing.job_setup", job)?;
+    // The job, when the pieces need it changed, before the toolpaths read it.
+    if let Some(job) = job {
+        run("routing.job_setup", job)?;
+    }
     // The bits: the form owns their sizes; what the user set beside them stays.
     for (cmd, params) in &tools.calls {
         run(cmd, params)?;
@@ -262,6 +261,9 @@ fn build(p: &Value) -> Result<Value, PluginError> {
     } else {
         frame::Fixes::default()
     };
+    // The design's job, as `routing.job_setup` holds it now: the pieces are laid out from its corner.
+    let held = if s.toolpaths { run("routing.job_setup", &json!({}))? } else { Value::Null };
+    s.job_corner = routing::job_corner(&held);
     let plan = frame::plan(&s);
     // The panels' corner bites, worked out once: the model draws the panels with them, and the
     // cut list says where they are (review #2's finding 2).
@@ -280,9 +282,6 @@ fn build(p: &Value) -> Result<Value, PluginError> {
         .map(String::from)
         .collect();
     let last = last_run()?;
-    // The job the toolpaths are made in, as `routing.job_setup` holds it now: the layout never
-    // makes it smaller.
-    let held = if s.toolpaths { run("routing.job_setup", &json!({}))? } else { Value::Null };
     let database = if s.toolpaths { run("routing.material.list", &json!({}))? } else { Value::Null };
     let job = Material::of_job(&list, &database);
     let changed = if s.toolpaths { materials::picked(p, &job, &database) } else { None };
@@ -325,12 +324,14 @@ fn build(p: &Value) -> Result<Value, PluginError> {
     }
     let drawn = draw(&plan)?;
     let model = if s.model { build_model(&s, &plan, bits.finish.1, &notches, &mut warnings)? } else { json!({ "bodies": [] }) };
-    let mut setup = routing::job_setup(&s, &plan, &held);
+    // The job as the pieces need it, and the form's material when it isn't the job's.
+    let mut setup = if s.toolpaths { routing::job_setup_call(&s, &plan, &held) } else { None };
     if let Some(to) = &changed {
-        setup["material_name"] = json!(to.name);
+        setup.get_or_insert_with(|| json!({}))["material_name"] = json!(to.name);
     }
+    warnings.extend(routing::job_warnings(&s, &plan, &held));
     warnings.extend(BitPlan::lines(&owned.warnings, &bits.names()));
-    let toolpaths = if s.toolpaths { toolpath_phase(&setup, &owned, &cuts, &drawn, &mut warnings)? } else { vec![] };
+    let toolpaths = if s.toolpaths { toolpath_phase(setup.as_ref(), &owned, &cuts, &drawn, &mut warnings)? } else { vec![] };
     let mut out = frame::report(&s, &plan, &notches);
     out["boards"] = json!(plan.boards.len());
     out["sketches"] = json!(plan.layers.iter().map(|(l, _)| l.sketch()).collect::<Vec<_>>());

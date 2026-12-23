@@ -85,7 +85,7 @@ pub fn assembly_matrix(s: &Spec, i: usize, l: f64, base: [f64; 2], at: [f64; 3])
 
 /// Where the assembled frame goes: right of the layout, at the origin's Y.
 pub fn assembly_origin(s: &Spec, plan: &Plan) -> [f64; 3] {
-    [plan.max[0] + (2.0 * s.gap).max(50.0), s.oy, 0.0]
+    [plan.max[0] + (2.0 * s.gap).max(50.0), s.job_corner.1 + s.oy, 0.0]
 }
 
 /// The panels' corner bites, per slot (review #2's finding 2): where a stopped slot's ends
