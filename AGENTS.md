@@ -39,3 +39,10 @@ Every change to this repository is tracked and reviewed in this repository's Git
   merge commit.
 - An issue stays open while any of its findings is open. If a finding moves to a new issue, link
   that issue, then close.
+
+## Shared files
+
+`src/materials.rs` is the same file in the Surfacing, Cabinet Door and Euro Hinge plugins, and
+`src/own_bits.rs` in Cabinet Door and Euro Hinge. Change them here first, then copy them to the others:
+each one's CI runs `tools/check-shared.sh`, which fails while its copy differs from this repository's
+`main`.
